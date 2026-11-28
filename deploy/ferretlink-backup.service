@@ -1,0 +1,18 @@
+[Unit]
+Description=FerretLink server backup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ferretlink
+Group=ferretlink
+EnvironmentFile=/etc/ferretlink/backup.env
+ExecStart=/opt/ferretlink/bin/backup.sh
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ReadWritePaths=/var/lib/ferretlink
+CapabilityBoundingSet=

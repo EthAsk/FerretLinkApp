@@ -1,0 +1,55 @@
+# Public hosting behind an SNI proxy that passes TLS through and sends the
+# PROXY protocol (nginx stream with `proxy_protocol on`; see
+# deploy/proxy/README.md). Needs Caddy 2.7 or later (Ubuntu's 2.6 can't read
+# PROXY headers: use Caddy's own apt repository). Certificates come from Let's
+# Encrypt by TLS-ALPN through the proxy, so the proxy must pass 443 for each
+# name to this machine. Only the proxy may reach port 8444.
+#
+# Replace support.example.com with your server's public name, PROXY_ADDRESS
+# with the proxy's address, and the email with yours (Let's Encrypt notices).
+{
+	email admin@example.com
+	servers :8444 {
+		listener_wrappers {
+			proxy_protocol {
+				allow PROXY_ADDRESS/32
+				fallback_policy reject
+			}
+			tls
+		}
+	}
+}
+
+(ferretlink_paths) {
+	path / /admin /admin/* /agent/ws /agent/tunnel /agent/enrol /agent/tool /tech/ws /tech/tunnel /tech/tool /tech/login /tech/logout /tech/forget /tech/setup /tech/session /tech/passkey/* /healthz
+}
+
+https://support.example.com:8444 {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	@allowed {
+		import ferretlink_paths
+		# Addresses banned by fail2ban (deploy/fail2ban).
+		import /etc/caddy/fail2ban.caddy
+	}
+	handle @allowed {
+		reverse_proxy 127.0.0.1:8443 {
+			# Keep device and technician connections across reloads (each
+			# ban reloads Caddy).
+			stream_close_delay 30m
+		}
+	}
+	handle {
+		respond 404
+	}
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+	}
+	log {
+		output file /var/log/caddy/ferretlink-console.log
+	}
+}

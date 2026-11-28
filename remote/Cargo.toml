@@ -1,0 +1,18 @@
+[package]
+name = "ferretlink-remote"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ironrdp = { version = "0.17", features = ["connector", "session", "graphics", "input", "pdu"] }
+ironrdp-blocking = "0.10"
+sspi = { version = "0.21", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+x509-cert = { version = "0.2", default-features = false, features = ["std"] }
+flate2 = "1"
+des = "0.8"
+aes = "0.8"
+md-5 = "0.10"
+num-bigint = "0.4"
+getrandom = "0.2"

@@ -1,0 +1,15 @@
+[package]
+name = "ferretlink-client"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ferretlink-proto = { path = "../proto" }
+tokio = { version = "1", features = ["net", "io-util", "macros", "rt", "time"] }
+futures-util = "0.3"
+tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
+native-tls = "0.2"
+tokio-native-tls = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FerretLink Client</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <img class="logo" src="logo.png" alt="">
+    <div>
+    <div class="title">Support chat</div>
+    <div class="sub"><span id="status-dot" class="dot off"></span><span id="status">Connecting…</span></div>
+    </div>
+  </header>
+  <div id="perms" class="perms" hidden>
+    <strong><span class="perm-app">FerretLink Client</span> needs two permissions</strong>
+    <div class="small">So your IT support can see your screen and help when you ask them to. macOS asks you to turn these on in System Settings, where they're listed under <span class="perm-app">FerretLink Client</span>.</div>
+    <div class="perm" id="perm-screen"><div><div class="name">Screen Recording</div><div class="small">To show your screen during a support session.</div></div><span class="ok">On</span><button type="button" data-ask="screen">Allow…</button></div>
+    <div class="perm" id="perm-accessibility"><div><div class="name">Accessibility</div><div class="small">To move the pointer and type for you.</div></div><span class="ok">On</span><button type="button" data-ask="accessibility">Allow…</button></div>
+    <div class="small" id="perm-reopen" hidden>Turned Screen Recording on? <span class="perm-app">FerretLink Client</span> needs to reopen to use it. <button type="button" class="secondary" id="perm-relaunch">Reopen</button></div>
+  </div>
+  <div id="share-request" class="banner" hidden>
+    <div><strong>Your support technician would like to see and control your screen.</strong>
+    <div class="small">Only allow this if you're expecting it. You can stop sharing at any time.</div></div>
+    <div class="banner-actions"><button id="share-deny" type="button" class="secondary">Don't allow</button><button id="share-allow" type="button">Allow</button></div>
+  </div>
+  <div id="sharing" class="banner live" hidden>
+    <div><strong>Your screen is being shared</strong><div class="small">Your support technician can see and control your screen.</div></div>
+    <div class="banner-actions"><button id="share-stop" type="button">Stop sharing</button></div>
+  </div>
+  <form id="enrol" hidden>
+    <strong>Set up FerretLink</strong>
+    <div class="small">Enter the enrolment key from your IT support to connect this computer.</div>
+    <div class="row"><input id="enrol-key" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" maxlength="40"><button type="submit">Connect</button></div>
+    <div id="enrol-error" class="small err" role="alert"></div>
+  </form>
+  <div id="log"><div class="placeholder">Your IT support team can message you here. You can also message them any time.</div></div>
+  <form id="composer">
+    <textarea id="text" rows="2" maxlength="4096" placeholder="Type a message"></textarea>
+    <button type="submit">Send</button>
+  </form>
+</body>
+</html>

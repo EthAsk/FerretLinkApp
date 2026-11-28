@@ -1,0 +1,19 @@
+# Rust
+target/
+Cargo.lock.bak
+
+# Node / Tauri
+node_modules/
+dist/
+
+# Secrets and local config (keys live in LLLanyard, never in the repo)
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

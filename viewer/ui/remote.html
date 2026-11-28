@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Remote desktop — FerretLink Console</title>
+  <link rel="stylesheet" href="remote.css">
+  <link rel="stylesheet" href="vendor/xterm/xterm.css">
+  <script src="vendor/xterm/xterm.js" defer></script>
+  <script src="vendor/xterm/addon-fit.js" defer></script>
+  <script src="remote.js" defer></script>
+</head>
+<body class="pinned">
+  <div id="reveal" aria-hidden="true"></div>
+  <header id="bar">
+    <img class="logo" src="logo.png" alt="">
+    <div class="who"><div id="title">Remote desktop</div><div id="status">Not connected</div></div>
+    <div class="actions">
+      <button id="btn-cad" type="button" class="secondary needs-conn" title="Send Ctrl+Alt+Del">Ctrl+Alt+Del</button>
+      <div class="menu-wrap">
+        <button id="btn-keys" type="button" class="secondary needs-conn" aria-haspopup="true">Keys ▾</button>
+        <div id="menu-keys" class="menu" hidden>
+          <div class="menu-head">Send</div>
+          <button type="button" data-keys="ctrl shift esc">Task Manager <kbd>Ctrl+Shift+Esc</kbd></button>
+          <button type="button" data-keys="win">Start menu <kbd>Win</kbd></button>
+          <button type="button" data-keys="win r">Run <kbd>Win+R</kbd></button>
+          <button type="button" data-keys="win e">File Explorer <kbd>Win+E</kbd></button>
+          <button type="button" data-keys="win d">Show desktop <kbd>Win+D</kbd></button>
+          <button type="button" data-keys="alt tab">Previous window <kbd>Alt+Tab</kbd></button>
+          <button type="button" data-keys="alt f4">Close window <kbd>Alt+F4</kbd></button>
+          <button type="button" data-keys="esc">Escape <kbd>Esc</kbd></button>
+          <button type="button" data-keys="prtsc">Print Screen <kbd>PrtSc</kbd></button>
+          <div class="menu-head">Hold down (for your next key or click)</div>
+          <div class="holds">
+            <button type="button" class="toggle" data-hold="ctrl">Ctrl</button>
+            <button type="button" class="toggle" data-hold="alt">Alt</button>
+            <button type="button" class="toggle" data-hold="shift">Shift</button>
+            <button type="button" class="toggle" data-hold="win">Win</button>
+          </div>
+        </div>
+      </div>
+      <div class="menu-wrap" id="wrap-screens" hidden>
+        <button id="btn-screens" type="button" class="secondary" aria-haspopup="true">Screen 1 ▾</button>
+        <div id="menu-screens" class="menu" hidden></div>
+      </div>
+      <div class="menu-wrap" id="wrap-sessions" hidden>
+        <button id="btn-sessions" type="button" class="secondary" aria-haspopup="true">Session ▾</button>
+        <div id="menu-sessions" class="menu" hidden></div>
+      </div>
+      <div class="menu-wrap" id="wrap-clip" hidden>
+        <button id="btn-clip" type="button" class="secondary needs-conn" aria-haspopup="true">Clipboard ▾</button>
+        <div id="menu-clip" class="menu" hidden>
+          <button type="button" id="clip-send">Send my clipboard to the computer</button>
+          <button type="button" id="clip-get">Copy the computer's clipboard to mine</button>
+          <div class="note">Text only. Nothing is shared until you choose one of these.</div>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button id="btn-view" type="button" class="secondary" aria-haspopup="true">View ▾</button>
+        <div id="menu-view" class="menu" hidden>
+          <div class="menu-head">Size</div>
+          <div class="holds">
+            <button type="button" class="toggle" data-size="fit">Fit window</button>
+            <button type="button" class="toggle" data-size="actual">Actual size</button>
+          </div>
+          <div id="view-quality" hidden>
+            <div class="menu-head">Quality</div>
+            <div class="holds">
+              <button type="button" class="toggle" data-quality="0">Low</button>
+              <button type="button" class="toggle" data-quality="1">Normal</button>
+              <button type="button" class="toggle" data-quality="2">High</button>
+            </div>
+          </div>
+          <div class="menu-head">If the connection drops or the computer restarts</div>
+          <div class="holds"><button type="button" class="toggle" id="view-reconnect" aria-pressed="false">Reconnect automatically</button></div>
+          <div class="note">The user may be asked to allow the session again. Stops if they decline or press Stop.</div>
+        </div>
+      </div>
+      <button id="btn-chat" type="button" class="secondary" aria-pressed="false" title="Chat with the person at this computer">Chat</button>
+      <button id="btn-tools" type="button" class="secondary" aria-pressed="false" title="Run commands and toolbox items on this computer">Tools</button>
+      <button id="btn-disconnect" type="button" class="secondary needs-conn">Disconnect</button>
+      <button id="btn-pin" type="button" class="secondary icon" aria-pressed="true" title="Toolbar pinned: click to let it hide (move to the top edge to bring it back)">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M16 3a1 1 0 0 1 .7 1.7L15.4 6l2.3 4.6 1.6.4a1 1 0 0 1 .5 1.7L16.4 16l4.3 4.3-1.4 1.4-4.3-4.3-3.4 3.4a1 1 0 0 1-1.7-.5l-.4-1.6L5 16.3l-1.3 1.3A1 1 0 0 1 2 16.9V16a1 1 0 0 1 .3-.7L8 9.6 7.6 8a1 1 0 0 1 .3-1l3.4-3.4A1 1 0 0 1 12 3.3z"/></svg>
+      </button>
+    </div>
+  </header>
+  <div id="body">
+    <main id="stage">
+      <form id="login">
+        <h1>Sign in to <span id="login-name"></span></h1>
+        <p>Use a Windows account on that computer. Your password is only used for this session and isn't saved.</p>
+        <label>Username<input id="username" autocomplete="off" required></label>
+        <label>Password<input id="password" type="password" autocomplete="off" required></label>
+        <label>Domain <span class="opt">(optional)</span><input id="domain" autocomplete="off"></label>
+        <button type="submit">Connect</button>
+        <div id="login-error" role="alert"></div>
+      </form>
+      <canvas id="screen" tabindex="0" hidden></canvas>
+      <div id="term" hidden></div>
+    </main>
+    <aside id="chat" hidden>
+      <div class="drawer-head"><h2>Chat</h2><button id="chat-close" type="button" class="secondary small">Close</button></div>
+      <div id="chat-lines" aria-live="polite"></div>
+      <div id="chat-error" class="err" role="alert"></div>
+      <form id="chat-form">
+        <input id="chat-text" autocomplete="off" maxlength="4000" placeholder="Message the user">
+        <button type="submit" class="small">Send</button>
+      </form>
+    </aside>
+    <aside id="drawer" hidden>
+      <div class="drawer-head"><h2>Commands &amp; tools</h2><button id="drawer-close" type="button" class="secondary small">Close</button></div>
+      <label class="field">Run as
+        <select id="d-run-as">
+          <option value="system">System:Silent</option>
+          <option value="user">User Context</option>
+        </select>
+      </label>
+      <form id="d-cmd">
+        <div class="row"><select id="d-kind"></select><button id="d-run" type="submit" class="small">Run</button></div>
+        <textarea id="d-text" rows="3" spellcheck="false" placeholder="Ctrl+Enter to run"></textarea>
+      </form>
+      <div id="d-error" class="err" role="alert"></div>
+      <h3>Toolbox</h3>
+      <ul id="d-tools" class="list"></ul>
+      <div id="d-tools-empty" class="hint">No toolbox items for this computer.</div>
+      <h3>Recent runs</h3>
+      <ul id="d-runs" class="list"></ul>
+      <div id="d-runs-empty" class="hint">Nothing run yet.</div>
+    </aside>
+  </div>
+</body>
+</html>

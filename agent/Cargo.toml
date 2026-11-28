@@ -1,0 +1,21 @@
+[package]
+name = "ferretlink-agent"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ferretlink-proto = { path = "../proto" }
+ferretlink-native = { path = "../native" }
+ferretlink-client = { path = "../client" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "io-std", "io-util", "sync"] }
+tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
+futures-util = "0.3"
+serde_json = "1"
+
+# Headless on Linux: no screen capture, so no desktop libraries to build.
+[target.'cfg(target_os = "linux")'.dependencies]
+ferretlink-core = { path = "../core", default-features = false }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+ferretlink-core = { path = "../core" }

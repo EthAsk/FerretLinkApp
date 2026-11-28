@@ -1,0 +1,9 @@
+html, body { margin: 0; height: 100%; background: #b3261e; overflow: hidden; }
+    body { font: 600 13px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif; }
+    .bar { box-sizing: border-box; height: 100%; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px;
+           background: #b3261e; color: #fff; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: #fff; animation: pulse 1.6s ease-in-out infinite; flex: none; }
+    @keyframes pulse { 50% { opacity: .35; } }
+    .bar, .text { cursor: grab; }
+    .text { flex: 1; padding: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    button { border: 0; border-radius: 7px; padding: 7px 12px; background: #fff; color: #b3261e; font: inherit; cursor: pointer; }

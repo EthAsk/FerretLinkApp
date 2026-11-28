@@ -1,0 +1,18 @@
+#!/bin/bash
+# Rebuilds the list of countries refused by the console (nginx stream geo, see
+# README.md). ipdeny.com aggregated zones. Monthly cron.
+set -euo pipefail
+COUNTRIES="${FERRETLINK_GEO_BLOCK:-ru by cn hk kp ir}"
+OUT=/etc/nginx/stream.d/ferretlink-geoblock.geo
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+for c in $COUNTRIES; do
+    curl -sfL --retry 3 -o "$tmp/$c.zone" "https://www.ipdeny.com/ipblocks/data/aggregated/$c-aggregated.zone"
+done
+lines=$(cat "$tmp"/*.zone | grep -cE '^[0-9.]+/[0-9]+$')
+if [ "$lines" -lt 5000 ]; then echo "only $lines ranges downloaded, keeping the current list" >&2; exit 1; fi
+{ echo "# Built by ferretlink-geo-update: $COUNTRIES ($lines ranges). Do not edit."
+  cat "$tmp"/*.zone | grep -E '^[0-9.]+/[0-9]+$' | sed 's/$/ 1;/'; } > "$tmp/geo"
+[ -f "$OUT" ] && cp -a "$OUT" "$OUT.prev"
+install -m 0644 "$tmp/geo" "$OUT"
+if nginx -t 2>/dev/null; then systemctl reload nginx; logger -t ferretlink-geo "list updated: $lines ranges"
+else [ -f "$OUT.prev" ] && cp -a "$OUT.prev" "$OUT"; echo "nginx rejected the new list; kept the old one" >&2; exit 1; fi

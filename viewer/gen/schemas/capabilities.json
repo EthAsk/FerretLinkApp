@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Core APIs for the main window","local":true,"windows":["main","remote-*"],"permissions":["core:default"]}}

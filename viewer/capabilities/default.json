@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Core APIs for the main window",
+  "windows": ["main", "remote-*"],
+  "permissions": ["core:default"]
+}

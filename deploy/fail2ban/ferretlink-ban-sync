@@ -1,0 +1,10 @@
+#!/bin/sh
+# Rebuilds Caddy's fail2ban matcher from /etc/caddy/fail2ban.ips and reloads
+# Caddy. 192.0.2.1 (a documentation address) keeps the list from being empty.
+set -eu
+umask 022
+touch /etc/caddy/fail2ban.ips
+ips=$(grep -E '^[0-9a-fA-F:.]+$' /etc/caddy/fail2ban.ips | sort -u | tr '\n' ' ')
+printf 'not remote_ip 192.0.2.1 %s\n' "$ips" > /etc/caddy/fail2ban.caddy.new
+mv /etc/caddy/fail2ban.caddy.new /etc/caddy/fail2ban.caddy
+systemctl reload caddy

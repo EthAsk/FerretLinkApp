@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FerretLink Console</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="bridge.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="org.js" defer></script>
+  <script src="tools.js" defer></script>
+  <script src="files.js" defer></script>
+  <script src="admin.js" defer></script>
+  <script src="signin.js" defer></script>
+  <script src="passkeys.js" defer></script>
+</head>
+<body>
+  <aside>
+    <header><img class="logo" src="logo.png" alt="">FerretLink</header>
+    <input id="search" type="search" placeholder="Search devices" autocomplete="off">
+    <ul id="devices"></ul>
+    <div id="empty-devices">No devices yet.</div>
+  </aside>
+  <main>
+    <header>
+      <div class="who"><div id="chat-title">Select a device</div><div id="chat-sub"></div></div>
+      <div class="actions">
+        <button id="btn-rdp" type="button" disabled title="Remote Desktop (RDP) through FerretLink">Remote desktop</button>
+        <button id="btn-native" type="button" class="secondary" disabled title="FerretLink's own screen sharing: fast video, end-to-end encrypted (Windows)">FerretLink</button>
+        <button id="btn-vnc" type="button" class="secondary" disabled title="Screen sharing (VNC) through FerretLink">VNC</button>
+        <button id="btn-backstage" type="button" class="secondary" disabled title="Work on a hidden desktop without disturbing the user (Windows, needs the FerretLink service)">Backstage</button>
+        <button id="btn-device" type="button" class="secondary" disabled title="Move or remove this device">Manage</button>
+      </div>
+    </header>
+    <nav id="tabs" hidden>
+      <button type="button" class="tab active" data-tab="chat">Chat</button>
+      <button type="button" class="tab" data-tab="tools">Commands &amp; tools</button>
+      <button type="button" class="tab" data-tab="files">Files</button>
+    </nav>
+    <section id="pane-chat" class="pane">
+      <div id="log"><div class="placeholder">Pick a device to see its chat history.</div></div>
+      <form id="composer" hidden>
+        <textarea id="text" rows="2" maxlength="4096" placeholder="Message the user (Enter to send, Shift+Enter for a new line)"></textarea>
+        <button type="submit">Send</button>
+      </form>
+    </section>
+    <section id="pane-tools" class="pane" hidden>
+      <div class="tools-scroll">
+        <div class="run-as card">
+          <label for="run-as"><strong>Run in</strong></label>
+          <select id="run-as">
+            <option value="system">System:Silent</option>
+            <option value="user">User Context</option>
+          </select>
+          <span class="hint" id="run-as-hint"></span>
+        </div>
+        <form id="cmd-form" class="card">
+          <div class="card-head"><h3>Run a command</h3>
+            <select id="cmd-kind"></select></div>
+          <textarea id="cmd-text" rows="4" maxlength="32768" spellcheck="false" placeholder="e.g. Get-Service | Where-Object Status -eq Stopped"></textarea>
+          <div class="card-foot"><span class="hint" id="cmd-as"></span><button type="submit" id="cmd-run">Run</button></div>
+        </form>
+        <div class="card">
+          <div class="card-head"><h3>Toolbox</h3><button id="btn-toolbox" type="button" class="secondary small-btn">Manage toolbox</button></div>
+          <ul id="tool-list" class="plain"></ul>
+          <div id="tool-empty" class="hint">No tools for this device yet. Add scripts and programs with Manage toolbox.</div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Recent runs</h3></div>
+          <div id="tool-error" class="warn" role="alert"></div>
+          <ul id="run-list" class="plain"></ul>
+          <div id="run-empty" class="hint">Nothing has been run on this device yet.</div>
+        </div>
+      </div>
+    </section>
+    <section id="pane-files" class="pane" hidden>
+      <div id="f-web" class="tools-scroll" hidden>
+        <div class="card">
+          <p class="hint">File transfer runs in the FerretLink Console app.</p>
+          <button id="f-open-app" type="button" class="small-btn">Open in the app</button>
+        </div>
+      </div>
+      <div id="f-main" class="files">
+        <div class="files-bar">
+          <button id="f-up" type="button" class="secondary small-btn" title="Up a folder (Backspace)">Up</button>
+          <input id="f-path" type="text" spellcheck="false" autocomplete="off" placeholder="This PC" aria-label="Folder">
+          <button id="f-go" type="button" class="secondary small-btn">Go</button>
+          <button id="f-refresh" type="button" class="secondary small-btn">Refresh</button>
+          <button id="f-mkdir" type="button" class="secondary small-btn">New folder</button>
+          <button id="f-upload-btn" type="button" class="small-btn">Upload…</button>
+          <input id="f-upload" type="file" multiple hidden>
+        </div>
+        <div id="f-error" class="warn" role="alert"></div>
+        <ul id="f-transfers" class="plain"></ul>
+        <div class="files-scroll" id="f-drop">
+          <table id="f-table">
+            <thead><tr><th>Name</th><th class="num">Size</th><th>Modified</th><th></th></tr></thead>
+            <tbody id="f-list"></tbody>
+          </table>
+          <div id="f-note" class="hint"></div>
+        </div>
+        <div class="files-foot hint">Runs as SYSTEM on the device, silently. Downloads go to your Downloads folder; drop files here to upload them to this folder. Every transfer is in the audit log.</div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <span id="status-dot" class="dot off"></span><span id="status">Connecting…</span>
+    <span id="me"></span>
+    <button id="btn-audit" type="button" class="link">Audit log</button>
+    <button id="btn-techs" type="button" class="link" hidden>Technicians</button>
+    <button id="btn-org" type="button" class="link">Organisation</button>
+    <button id="btn-passkeys" type="button" class="link" hidden>Passkeys</button>
+    <button id="btn-signout" type="button" class="link">Sign out</button>
+  </footer>
+
+  <section id="signin" hidden>
+    <div class="signin-card">
+      <div class="signin-brand"><img class="logo" src="logo.png" alt="">FerretLink Console</div>
+      <div id="si-server-fields">
+        <label class="field">Server<input id="si-server" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. support.example.com"></label>
+        <label class="field">Server certificate (only for a private certificate)<input id="si-ca" type="text" autocomplete="off" spellcheck="false" placeholder="Path to ca.crt"></label>
+      </div>
+      <form id="si-form">
+        <h1>Sign in</h1>
+        <label class="field">Username<input id="si-user" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
+        <label class="field" id="si-pass-field">Password<input id="si-pass" type="password" autocomplete="current-password" required></label>
+        <label class="field">Authenticator code<input id="si-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6 digits" required></label>
+        <label class="remember" id="si-remember-field"><input id="si-remember" type="checkbox"> Remember this computer for 30 days<span class="hint">Then only the authenticator code is needed here.</span></label>
+        <div id="si-remembered" class="hint" hidden><span id="si-remembered-text"></span> <button type="button" id="si-use-password" class="link">Use my password</button> · <button type="button" id="si-forget" class="link">Forget this computer</button></div>
+        <div id="si-note" class="hint"></div>
+        <div id="si-error" class="warn" role="alert"></div>
+        <button type="submit" id="si-submit">Sign in</button>
+        <button type="button" id="si-passkey" class="secondary" hidden>Sign in with a passkey</button>
+        <button type="button" id="si-to-setup" class="link">First time here? Set up your account</button>
+      </form>
+      <form id="su-form" hidden>
+        <h1>Set up your account</h1>
+        <p class="hint">Use the setup code an admin gave you. You'll choose a password and add FerretLink to an authenticator app (Microsoft Authenticator, Google Authenticator, 1Password and so on).</p>
+        <div id="su-step1">
+          <label class="field">Username<input id="su-user" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
+          <label class="field">Setup code<input id="su-setup" type="text" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" required></label>
+        </div>
+        <div id="su-step2" hidden>
+          <div class="qr-row"><img id="su-qr" alt="QR code for your authenticator app">
+            <div class="hint">Scan this with your authenticator app, or type in this key:<br><code id="su-secret"></code></div></div>
+          <label class="field">New password (at least 12 characters)<input id="su-pass" type="password" autocomplete="new-password" minlength="12"></label>
+          <label class="field">Same password again<input id="su-pass2" type="password" autocomplete="new-password" minlength="12"></label>
+          <label class="field">Code from the authenticator app<input id="su-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6 digits"></label>
+        </div>
+        <div id="su-error" class="warn" role="alert"></div>
+        <button type="submit" id="su-submit">Continue</button>
+        <button type="button" id="su-to-signin" class="link">Back to sign in</button>
+      </form>
+    </div>
+  </section>
+
+  <dialog id="techs" class="wide">
+    <div class="dialog-head"><h2>Technicians</h2><button id="techs-close" type="button" class="secondary">Close</button></div>
+    <p class="hint">Everyone signs in with their own password and authenticator code. Admins can also manage technicians. Access limits someone (admins too) to chosen tenants, companies or sites. Disabling or resetting someone signs them out at once.</p>
+    <div class="enrol-form">
+      <label>Username <input id="tech-name" type="text" maxlength="32" autocapitalize="off" spellcheck="false" placeholder="e.g. sam"></label>
+      <label class="inline"><input id="tech-admin" type="checkbox"> Admin</label>
+      <button id="tech-add" type="button">Add technician</button>
+    </div>
+    <div id="tech-new-access" class="access-box"></div>
+    <div id="tech-code" hidden>
+      <p class="hint" id="tech-code-for"></p>
+      <div class="key-row"><code id="tech-code-value"></code><button id="tech-code-copy" type="button" class="secondary">Copy</button></div>
+      <div class="hint" id="tech-code-expiry"></div>
+    </div>
+    <div id="techs-error" class="warn" role="alert"></div>
+    <ul id="tech-list" class="plain"></ul>
+  </dialog>
+
+  <dialog id="passkeys">
+    <div class="dialog-head"><h2>Passkeys</h2><button id="pk-close" type="button" class="secondary">Close</button></div>
+    <p class="hint">Sign in to the web console with your fingerprint, face or device PIN instead of a password and code. Passkeys work only at this address, not in FerretLink Console or on the LAN address.</p>
+    <ul id="pk-list" class="plain"></ul>
+    <div id="pk-empty" class="hint">You haven't added a passkey yet.</div>
+    <h3>Add a passkey</h3>
+    <form id="pk-add" class="enrol-form">
+      <label>Name <input id="pk-name" type="text" maxlength="60" placeholder="e.g. iPhone" autocomplete="off"></label>
+      <label>Authenticator code <input id="pk-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6 digits" required></label>
+      <button type="submit" id="pk-add-btn">Add</button>
+    </form>
+    <div class="hint">Your current authenticator code confirms it's you.</div>
+    <div id="pk-error" class="warn" role="alert"></div>
+  </dialog>
+
+  <dialog id="audit" class="wide">
+    <div class="dialog-head"><h2>Audit log</h2>
+      <input id="audit-filter" type="search" placeholder="Filter" autocomplete="off">
+      <button id="audit-refresh" type="button" class="secondary">Refresh</button>
+      <button id="audit-close" type="button" class="secondary">Close</button></div>
+    <p class="hint">The newest 500 entries: sign-ins, remote sessions, commands, tools and changes.</p>
+    <div class="audit-scroll"><table id="audit-table"><thead><tr><th>When</th><th>Who</th><th>What</th><th></th></tr></thead><tbody></tbody></table></div>
+  </dialog>
+
+  <dialog id="link-confirm">
+    <form method="dialog">
+      <h2 id="link-title"></h2>
+      <p class="hint">The web admin asked to open this. Only continue if you clicked it just now.</p>
+      <div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button value="open" id="link-open">Open</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="org" class="wide">
+    <div class="dialog-head"><h2>Organisation</h2><button id="org-close" type="button" class="secondary">Close</button></div>
+    <p class="hint">Tenant (firm) › Company › Site › devices. Enrol devices into a site. Screen-sharing settings belong to the tenant.</p>
+    <div id="org-error" class="warn" role="alert"></div>
+    <div id="org-tree"></div>
+    <button id="org-add-tenant" type="button" class="secondary small-btn">+ Tenant</button>
+  </dialog>
+
+  <dialog id="policy">
+    <form method="dialog">
+      <h2>Settings: <span id="pol-tenant"></span></h2>
+      <p class="hint">Applies to every device in this tenant. Companies, sites and single devices can ask or not ask differently (Organisation, and a device's Manage).</p>
+      <label class="toggle"><input id="pol-consent" type="checkbox">
+        <span><strong>Ask the user first</strong><br>The user must click Allow before you can see their screen. Turn off for unattended access.</span></label>
+      <label class="toggle"><input id="pol-banner" type="checkbox">
+        <span><strong>Show a "session live" banner</strong><br>A bar at the top of the user's screen, with a Stop button, while you're connected.</span></label>
+      <label class="toggle"><input id="pol-tools" type="checkbox">
+        <span><strong>Allow commands, tools and files</strong><br>Technicians can run commands and toolbox items, and browse, download and upload files, on these devices. Silent unless a run is set to User Context; everything is in the audit log.</span></label>
+      <p id="pol-warn" class="warn" hidden>Unattended access without a banner: the user won't know their screen is being viewed.</p>
+      <div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button value="save">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="enrol" class="wide">
+    <div class="dialog-head"><h2>Enrol devices: <span id="enrol-site"></span></h2><button id="enrol-close" type="button" class="secondary">Close</button></div>
+    <p class="hint">Create a key, then enter it in FerretLink on the computer (or install with <code>--enrol KEY</code>). Keys are shown once.</p>
+    <div class="enrol-form">
+      <label>Expires after <select id="enrol-hours"><option value="1">1 hour</option><option value="24" selected>1 day</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
+      <label>Can be used <select id="enrol-uses"><option value="1" selected>once</option><option value="10">10 times</option><option value="">unlimited times</option></select></label>
+      <button id="enrol-create" type="button">Create key</button>
+    </div>
+    <div id="enrol-new" hidden>
+      <div class="key-row"><code id="enrol-key"></code><button id="enrol-copy" type="button" class="secondary">Copy</button></div>
+      <div class="hint" id="enrol-expiry"></div>
+    </div>
+    <h3>Keys that still work</h3>
+    <ul id="enrol-keys" class="plain"></ul>
+  </dialog>
+
+  <dialog id="toolbox" class="wide">
+    <div class="dialog-head"><h2>Toolbox</h2><button id="toolbox-close" type="button" class="secondary">Close</button></div>
+    <p class="hint">Scripts and programs shared by every technician. A tool can be for every client or only some (Clients…); it's offered and runs only on their devices. Choose the session when you run one: System (silent, as SYSTEM) or User (as the signed-in user, who sees it). Every run is recorded.</p>
+    <div class="enrol-form" id="tb-form">
+      <input id="tb-file" type="file">
+      <label>Name <input id="tb-name" type="text" maxlength="80" placeholder="Name"></label>
+      <label>Type <select id="tb-kind">
+        <option value="powershell">PowerShell (.ps1)</option>
+        <option value="batch">Batch (.cmd, .bat)</option>
+        <option value="shell">Shell script (macOS, Linux)</option>
+        <option value="program">Program</option>
+      </select></label>
+      <button id="tb-add" type="button" disabled>Add</button>
+    </div>
+    <div id="tb-error" class="warn" role="alert"></div>
+    <ul id="tb-list" class="plain"></ul>
+  </dialog>
+
+  <dialog id="device">
+    <div class="dialog-head"><h2 id="device-name"></h2><button id="device-close" type="button" class="secondary">Close</button></div>
+    <label class="field">Site<select id="device-site"></select></label>
+    <div class="field">Screen sharing<div id="device-consent-box"></div></div>
+    <p class="hint">Whether the user must allow each screen-sharing session on this computer. "As site" follows the site, which follows its company and then the tenant's settings.</p>
+    <div class="dialog-actions spread">
+      <button id="device-remove" type="button" class="danger">Remove device</button>
+      <button id="device-move" type="button">Move</button>
+    </div>
+    <p class="hint">Removing deletes the device's credentials. It has to be enrolled again to reconnect.</p>
+    <div id="device-key" hidden>
+      <h3>Identity key</h3>
+      <p class="hint">FerretLink sessions check this computer's key, so nobody in between (not even the server) can pose as it. <span id="device-key-text"></span></p>
+      <div class="dialog-actions"><button id="device-key-reset" type="button" class="secondary">Reset trusted key</button></div>
+    </div>
+    <div id="device-error" class="warn" role="alert"></div>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,12 @@
+FerretLink
+Copyright (c) 2026 Ethan Askew T/A Ferret Link
+
+Licensed under the Elastic License 2.0. See LICENSE.
+See DISCLAIMER.md for important information about lawful use, consent and the
+absence of any warranty.
+
+This software depends on third-party Rust crates, fetched by Cargo and listed
+in Cargo.lock, which remain under their own licences (mostly MIT and
+Apache-2.0; `cargo deny check licenses` lists them). They include Tauri,
+IronRDP, axum, rusqlite (with SQLite) and webauthn-rs. viewer/ui/vendor/xterm
+contains xterm.js, MIT licence (see its LICENSE file).

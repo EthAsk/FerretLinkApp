@@ -1,0 +1,22 @@
+[package]
+name = "ferretlink-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+default = ["screen"]
+# Screen capture and input. Off for headless Linux, which then needs no
+# desktop libraries.
+screen = ["dep:ferretlink-screen"]
+
+[dependencies]
+ferretlink-proto = { path = "../proto" }
+ferretlink-client = { path = "../client" }
+ferretlink-screen = { path = "../screen", optional = true }
+ferretlink-native = { path = "../native" }
+tokio = { version = "1", features = ["macros", "time", "sync", "io-util", "rt", "process", "fs"] }
+sha2 = "0.10"
+getrandom = "0.2"
+futures-util = "0.3"
+serde_json = "1"

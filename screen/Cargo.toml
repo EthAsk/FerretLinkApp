@@ -1,0 +1,56 @@
+[package]
+name = "ferretlink-screen"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+enigo = "0.6"
+flate2 = "1"
+des = "0.8"
+getrandom = "0.2"
+tokio = { version = "1", features = ["io-util", "rt", "sync", "time", "macros"] }
+ferretlink-native = { path = "../native" }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+arboard = { version = "3", default-features = false }
+
+[target.'cfg(not(windows))'.dependencies]
+xcap = "0.9"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_StationsAndDesktops",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_Storage_Xps",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Media_MediaFoundation",
+  "Win32_System_Com",
+  "Win32_System_Variant",
+  "Win32_System_Ole",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+ferretlink-remote = { path = "../remote" }
+tokio = { version = "1", features = ["net", "rt-multi-thread"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2-foundation = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-core-graphics = "0.3"
+objc2-video-toolbox = "0.3"
+objc2-screen-capture-kit = "0.3"

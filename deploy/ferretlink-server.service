@@ -1,0 +1,35 @@
+[Unit]
+Description=FerretLink server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ferretlink
+Group=ferretlink
+EnvironmentFile=/etc/ferretlink/server.env
+ExecStart=/opt/ferretlink/bin/ferretlink-server
+WorkingDirectory=/var/lib/ferretlink
+Restart=on-failure
+RestartSec=2
+UMask=0077
+
+# Hardening (kept to options that work in an unprivileged LXC)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/ferretlink
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

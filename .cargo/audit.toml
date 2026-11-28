@@ -1,0 +1,7 @@
+[advisories]
+ignore = [
+  # rsa 0.10.0-rc (Marvin timing attack on private-key operations). Pulled in by
+  # sspi (RDP sign-in); FerretLink signs in with a password and holds no RSA
+  # private key. Remove when ironrdp/sspi move to rsa 0.10.0.
+  "RUSTSEC-2023-0071",
+]

@@ -1,0 +1,107 @@
+:root {
+  --bg: #f6f4f1; --panel: #ffffff; --line: #e4dfd8; --text: #1f1b16; --muted: #6f665c;
+  --accent: #b5651d; --accent-ink: #ffffff; --them: #ece7e0; --err: #b3261e;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #171512; --panel: #201d19; --line: #34302a; --text: #f2ede6; --muted: #a39a8f;
+          --accent: #d98a3d; --accent-ink: #1a1510; --them: #2c2823; --err: #ff8a80; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif;
+       display: flex; flex-direction: column; height: 100vh; overflow: hidden; position: relative; }
+
+/* Toolbar: always shown when pinned; otherwise it slides over the picture
+   while the pointer is at the top edge. */
+#bar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--line);
+       flex: none; z-index: 10; transition: transform .18s ease; }
+body:not(.pinned) #bar { position: absolute; top: 0; left: 0; right: 0; transform: translateY(-100%); box-shadow: 0 4px 18px rgba(0,0,0,.25); }
+body:not(.pinned).reveal #bar { transform: none; }
+#reveal { position: absolute; top: 0; left: 0; right: 0; height: 6px; z-index: 9; display: none; }
+body:not(.pinned) #reveal { display: block; }
+#bar .logo { width: 26px; height: 26px; border-radius: 7px; }
+.who { flex: 1; min-width: 120px; overflow: hidden; }
+#title { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#status { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.actions { display: flex; gap: 6px; align-items: center; flex-wrap: nowrap; }
+button { border: 0; border-radius: 9px; padding: 7px 12px; background: var(--accent); color: var(--accent-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+button.secondary { background: var(--them); color: var(--text); }
+button.small { padding: 5px 10px; font-size: 12px; }
+button.icon { padding: 7px 8px; display: grid; place-items: center; }
+button[aria-pressed="true"]:not(.toggle) { outline: 2px solid var(--accent); outline-offset: -2px; }
+#btn-pin[aria-pressed="false"] svg { transform: rotate(45deg); opacity: .6; }
+button:disabled { opacity: .45; cursor: default; }
+
+/* Drop-down menus */
+.menu-wrap { position: relative; }
+.menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 320px; max-height: 70vh; overflow: auto; background: var(--panel);
+        border: 1px solid var(--line); border-radius: 12px; padding: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.25); z-index: 20; }
+.menu > button, .menu .item { display: flex; width: 100%; align-items: center; gap: 10px; justify-content: space-between; background: none; color: var(--text);
+        font-weight: 500; text-align: left; padding: 7px 9px; border-radius: 7px; }
+.menu > button:hover, .menu .item:hover { background: var(--them); }
+.menu .item > span { flex: 1; }
+.menu .item.current { font-weight: 700; }
+.menu .item button { padding: 4px 8px; font-size: 12px; }
+.menu-head { color: var(--muted); font-size: 11.5px; font-weight: 600; padding: 8px 9px 4px; text-transform: uppercase; letter-spacing: .03em; }
+.menu kbd { font: 11.5px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
+.menu .holds { display: flex; gap: 6px; padding: 4px 9px 8px; }
+.menu .holds button { background: var(--them); color: var(--text); padding: 5px 10px; font-size: 12px; }
+.menu .holds button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.menu .note { color: var(--muted); font-size: 12px; padding: 6px 9px; }
+
+/* The picture never decides the layout: it fills the stage and is scaled
+   to fit inside it. */
+#body { flex: 1; min-height: 0; display: flex; }
+main#stage { flex: 1; min-width: 0; position: relative; overflow: hidden; display: grid; place-items: center; background: #0b0d10; }
+#screen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; outline: none; cursor: none; background: #000; }
+
+#login { width: min(380px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 12px; z-index: 1; }
+#login h1 { font-size: 17px; margin: 0; }
+#login p { margin: 0; color: var(--muted); font-size: 12.5px; }
+#login label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+#login .opt { font-size: 11px; }
+#login input { padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--text); font: inherit; }
+#login-error { color: var(--err); font-size: 12.5px; min-height: 1em; }
+
+/* Commands & tools drawer */
+#drawer { width: 360px; flex: none; background: var(--panel); border-left: 1px solid var(--line); overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.drawer-head { display: flex; align-items: center; }
+.drawer-head h2 { flex: 1; font-size: 15px; margin: 0; }
+#drawer h3 { font-size: 12.5px; margin: 10px 0 0; color: var(--muted); }
+#drawer .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+#drawer select, #drawer textarea { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+#drawer textarea { width: 100%; resize: vertical; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+#drawer .row { display: flex; gap: 6px; margin-bottom: 6px; }
+#drawer .row select { flex: 1; }
+#drawer .err { color: var(--err); font-size: 12px; min-height: 0; }
+#drawer .hint { color: var(--muted); font-size: 12px; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.list .tool { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.list .tool span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.list details { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
+.list summary { cursor: pointer; display: flex; gap: 6px; align-items: center; font-size: 12.5px; }
+.list summary .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill { font-size: 11px; padding: 1px 7px; border-radius: 99px; background: var(--them); }
+.pill.good { background: #1f7a3a; color: #fff; } .pill.bad { background: var(--err); color: #fff; } .pill.running { background: var(--accent); color: var(--accent-ink); }
+.list pre { margin: 6px 0 2px; max-height: 260px; overflow: auto; font-size: 11.5px; white-space: pre-wrap; word-break: break-word; }
+
+/* Actual size: one remote pixel per CSS pixel, scrolled. */
+main#stage.actual { overflow: auto; place-items: start; }
+main#stage.actual #screen { position: static; width: auto; height: auto; }
+
+/* Chat drawer */
+#chat { width: 300px; flex: none; background: var(--panel); border-left: 1px solid var(--line); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+#chat-lines { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.line { max-width: 90%; padding: 6px 10px; border-radius: 10px; background: var(--them); white-space: pre-wrap; word-break: break-word; align-self: flex-start; font-size: 13px; }
+.line.mine { align-self: flex-end; background: var(--accent); color: var(--accent-ink); }
+#chat-form { display: flex; gap: 6px; }
+#chat-form input { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+#chat .err { color: var(--err); font-size: 12px; }
+#btn-chat.unread::after { content: " •"; color: var(--accent); }
+.menu .holds button.toggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+
+/* Shell sessions (macOS backstage): a terminal fills the stage. */
+#term { position: absolute; inset: 0; padding: 8px; background: #0b0d10; }
+#term .xterm { height: 100%; }

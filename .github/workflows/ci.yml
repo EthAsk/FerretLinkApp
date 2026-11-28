@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1" # new advisories, even without changes
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install cargo-audit cargo-deny --locked
+      - run: cargo audit
+      - run: cargo deny check
+
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # default-members: the headless crates the server box builds
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # Headless Linux service against a throwaway server.
+      - run: cargo build --locked -p ferretlink-server -p ferretlink-service -p ferretlink-agent --bins
+      - run: cargo clippy --locked -p ferretlink-service --all-targets -- -D warnings
+      - run: python3 scripts/e2e-linux.py
