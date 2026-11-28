@@ -6,7 +6,8 @@ welcome.
 ## Suggesting a feature
 
 You don't need to write code to suggest something. Open an issue and describe
-what you're trying to do, who it's for and how you manage today. Requests are
+what you're trying to do, who it's for and how you manage today. Please check
+the [roadmap](https://ferretlink.com/roadmap.html) first. Requests are
 weighed against how many people need them and how well they fit, and we can't
 promise dates. Pull requests are welcome but optional; for anything sizeable,
 please agree the idea in an issue first so you don't spend time on something we
