@@ -21,7 +21,7 @@
 }
 
 (ferretlink_paths) {
-	path / /admin /admin/* /agent/ws /agent/tunnel /agent/enrol /agent/tool /tech/ws /tech/tunnel /tech/tool /tech/login /tech/logout /tech/forget /tech/setup /tech/session /tech/passkey/* /healthz
+	path / /admin /admin/* /agent/ws /agent/tunnel /agent/enrol /agent/redeem /agent/tool /tech/ws /tech/tunnel /tech/tool /tech/login /tech/logout /tech/forget /tech/setup /tech/password /tech/session /tech/passkey/* /tech/downloads /tech/download/* /support /support/* /first-run /first-run.js /branding.json /healthz
 }
 
 https://support.example.com:8444 {

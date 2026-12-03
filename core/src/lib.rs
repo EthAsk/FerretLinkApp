@@ -226,6 +226,57 @@ struct Core {
     enrolled: Notify,
     /// Messages to the server, sent once connected (queued while offline).
     outbox: mpsc::UnboundedSender<Msg>,
+    /// The server's valid licence was seen (checked here, not taken on trust).
+    licensed: std::sync::atomic::AtomicBool,
+    /// Branding in force, for UIs that connect later.
+    branding: Mutex<ferretlink_proto::Branding>,
+}
+
+/// How this platform installs a new build of its service, for signed
+/// auto-update. The service registers it at start; `kind` names the
+/// artifact in the update list (service, console, client).
+pub struct Updater {
+    pub kind: &'static str,
+    /// Called with the verified new program; it installs it and may restart.
+    pub apply: Box<dyn Fn(Vec<u8>) -> Result<(), String> + Send + Sync>,
+}
+
+static UPDATER: std::sync::OnceLock<Updater> = std::sync::OnceLock::new();
+
+/// Turn on signed auto-update (paid edition) for this process.
+pub fn set_updater(u: Updater) {
+    let _ = UPDATER.set(u);
+}
+
+/// `FERRETLINK_UPDATE_URL` overrides where the signed update list is.
+fn update_url() -> String {
+    std::env::var("FERRETLINK_UPDATE_URL").unwrap_or_else(|_| ferretlink_client::update::DEFAULT_URL.into())
+}
+
+async fn update_loop(core: Arc<Core>) {
+    let Some(up) = UPDATER.get() else { return };
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    loop {
+        // Only servers with a valid licence get automatic updates.
+        if core.licensed.load(std::sync::atomic::Ordering::Relaxed) {
+            match ferretlink_client::update::check(&update_url(), env!("CARGO_PKG_VERSION"), up.kind).await {
+                Ok(Some((version, artifact))) => match ferretlink_client::update::download(&artifact).await {
+                    Ok(bytes) => {
+                        let _ = core.outbox.send(Msg::AgentAudit { event: format!("updating to {version}") });
+                        if let Err(e) = (up.apply)(bytes) {
+                            let _ = core.outbox.send(Msg::AgentAudit { event: format!("update to {version} failed: {e}") });
+                        }
+                    }
+                    Err(e) => {
+                        let _ = core.outbox.send(Msg::AgentAudit { event: format!("update to {version} not installed: {e}") });
+                    }
+                },
+                Ok(None) => {}
+                Err(_) => {}
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+    }
 }
 
 mod files;
@@ -281,6 +332,8 @@ impl Core {
         match c {
             UiCommand::Hello => {
                 self.emit(self.status_event());
+                let b = self.branding.lock().unwrap().clone();
+                self.emit(UiEvent::Branding { branding: b });
                 let log = self.st.lock().unwrap().log.clone();
                 self.emit(UiEvent::History { messages: log });
                 self.emit(self.sharing_event());
@@ -631,7 +684,10 @@ pub async fn run(
         }),
         enrolled: Notify::new(),
         outbox: otx,
+        licensed: Default::default(),
+        branding: Default::default(),
     });
+    tokio::spawn(update_loop(core.clone()));
 
     // UI commands are handled independently of the connection.
     {
@@ -725,6 +781,15 @@ fn handle(core: &Arc<Core>, msg: Msg, url: &str, token: &str, id: &str) -> bool 
         Msg::History { messages, .. } => {
             core.st.lock().unwrap().log = messages.clone();
             core.emit(UiEvent::History { messages });
+        }
+        Msg::AgentInfo { licence, branding } => {
+            let status = ferretlink_licence::status(Some(&licence), Some(url), now());
+            let paid = status.state.paid();
+            core.licensed.store(paid, std::sync::atomic::Ordering::Relaxed);
+            // Branding only counts with a licence this app checked itself.
+            let branding = if paid { branding } else { Default::default() };
+            *core.branding.lock().unwrap() = branding.clone();
+            core.emit(UiEvent::Branding { branding });
         }
         Msg::Revoked => {
             ferretlink_client::forget_credentials();

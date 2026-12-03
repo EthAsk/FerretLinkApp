@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up FerretLink</title>
+<link rel="stylesheet" href="/support/support.css">
+<script src="/first-run.js" defer></script>
+</head>
+<body>
+<main>
+  <img src="/admin/logo.png" alt="" width="64" height="64" id="logo">
+  <h1>Set up FerretLink</h1>
+  <section id="step1">
+    <p>This server has no accounts yet. Create the first administrator.</p>
+    <p class="hint">Enter the setup token from the server: it was printed in the server's log when it first started, and is in the file <code>first-run-token</code> next to the database (for the Debian package: <code>/var/lib/ferretlink/first-run-token</code>).</p>
+    <form id="form">
+      <p><input id="token" autocomplete="off" spellcheck="false" placeholder="Setup token" style="width:100%;font:15px ui-monospace,Menlo,monospace;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text)" required></p>
+      <p><input id="username" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Your username, e.g. sam" maxlength="32" style="width:100%;font-size:15px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text)" required></p>
+      <button type="submit" id="go">Create administrator</button>
+    </form>
+  </section>
+  <section id="step2" hidden>
+    <p>Your one-time setup code (shown once):</p>
+    <p><code id="code" style="font-size:20px"></code></p>
+    <ol style="text-align:left">
+      <li>Choose <strong>Continue</strong>, then <strong>First time here? Set up your account</strong>.</li>
+      <li>Enter your username and this code, choose a password and add FerretLink to an authenticator app.</li>
+    </ol>
+    <a class="dl" href="/admin/">Continue</a>
+  </section>
+  <p id="error" role="alert"></p>
+</main>
+</body>
+</html>

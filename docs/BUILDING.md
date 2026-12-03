@@ -6,6 +6,27 @@
 cargo build --release          # default-members: proto, client, server, agent
 ```
 
+## Packages and installers
+
+- `scripts/build-deb.sh`: the server as a `.deb` (Linux).
+- `scripts/publish-installers.sh --build-host USER@HOST [--upload ...] [--mac]`: builds the
+  plain Windows, macOS and Linux programs (on a Linux build host, not your own
+  computer) and puts them in the server's download folder. From there the Console
+  makes a ready-to-run installer per site (key lifetime of your choice, including
+  never) and web share links for clients.
+- `scripts/build-runner.sh PLATFORM`: the one-time support tool zip
+  (`windows-x86_64`, `windows-aarch64`, `macos`, `linux-x86_64`).
+- `scripts/build-linux-client-deb.sh --url wss://HOST/agent/ws`: FerretLink
+  Client for Linux desktops as a `.deb`.
+- Linux desktop build libraries (Debian/Ubuntu): `libwebkit2gtk-4.1-dev
+  libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+  libxcb1-dev libxcb-shm0-dev libxcb-randr0-dev libxcb-xfixes0-dev
+  libxcb-shape0-dev libpipewire-0.3-dev libgbm-dev libdbus-1-dev libssl-dev
+  libclang-dev pkg-config`.
+- Signed builds for the paid edition: build with `FERRETLINK_SIGNED_BUILD=1`.
+  Making licences and update lists: `ferretlink-licence` (see its file header);
+  the signing keys never go in the repository.
+
 ## Desktop apps (macOS host)
 
 ```sh

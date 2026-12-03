@@ -40,6 +40,93 @@ tenant only. `add-tech` on the command line always gives the whole
 organisation.
 `reset-tech NAME` gives a locked-out technician a new setup code.
 
+## Installing the server
+
+### Debian or Ubuntu package
+
+`scripts/build-deb.sh` (on Linux) makes `ferretlink-server_VERSION_ARCH.deb`.
+`sudo apt install ./ferretlink-server_*.deb` installs the server, the
+`ferretlink` user, `/etc/ferretlink/server.env` and a hardened systemd unit, and
+starts it on `127.0.0.1:8443`. Put HTTPS in front (Caddy: see the examples in
+`/usr/share/doc/ferretlink-server/`), set `FERRETLINK_PUBLIC_URL` in
+`server.env`, restart, then open `https://YOUR-ADDRESS/admin/`.
+
+### Docker
+
+`deploy/docker/` has a Dockerfile and a `docker-compose.yml` with Caddy for
+HTTPS: put your host name in `.env` (`FERRETLINK_HOST=support.example.com`) and
+run `docker compose up -d`.
+
+### First administrator
+
+A new server has no accounts, so `/admin/` sends you to **Set up FerretLink**.
+It asks for a setup token that only someone with access to the server can read:
+it's in the server's log when it starts and in `first-run-token` next to the
+database (`/var/lib/ferretlink/first-run-token` for the package). Enter it with
+the username you want, then finish setting up the account (password and
+authenticator) as described under Technicians. The page and token are gone once
+there's an account. `add-tech` on the command line still works.
+
+## Installers and the support page
+
+Two folders hold what the server hands out (set in `server.env`):
+
+- `FERRETLINK_DOWNLOAD_DIR` (default `/usr/share/ferretlink/downloads`):
+  installers for technicians (the Windows package zip, the macOS installer, a
+  Linux `.deb`). They're listed under Organisation, Enrol devices in the web
+  console, for signed-in technicians only.
+- `FERRETLINK_RUNNER_DIR` (default `/usr/share/ferretlink/runners`): the
+  one-time support tool for each platform, as `windows-x86_64.zip`,
+  `macos-aarch64.zip`, `linux-x86_64.zip` and so on. Make them with
+  `scripts/build-runner.sh`.
+
+## One-time support sessions
+
+For someone who hasn't got FerretLink installed. In the Console choose
+**+ One-time session**, pick the site and (optionally) who it's for, and give
+them the code and `https://YOUR-ADDRESS/support`. They enter the code, download
+a small zip, extract it and run the program inside. It connects as a temporary
+device in that site, asks them before sharing their screen as usual, and when
+the session ends (you choose End session, they choose End session, or it's been
+offline three minutes) the device is deleted and the program removes itself.
+
+- A code is 6 digits, works once and runs out after 30 minutes. Codes are
+  stored as hashes. Wrong codes are limited per address and across the whole
+  server.
+- The zip holds the program and `ferretlink-run.json` (your server address and
+  the code) side by side, so the user must extract the zip first.
+- Unsigned programs make Windows and macOS warn; the support page says so.
+  Signed builds come with a paid licence.
+- Chat, screen sharing, commands and files follow the site's tenant settings,
+  like any device.
+
+## Licence, white label and updates (paid edition)
+
+The free edition needs nothing. A paid licence is a signed text file from
+Ferret Link, checked on the server with no call home: paste it under **Licence**
+in the Console, or `ferretlink-server licence install FILE`.
+
+- **White label**: name, accent colour, logo and support text, shown in the
+  console, the client app and chat, and the support page.
+- **Signed apps** (built with `FERRETLINK_SIGNED_BUILD=1`) only enrol with a
+  server that has a valid licence, and check the licence themselves.
+- **Signed auto-update**: servers with a valid licence let the Linux service
+  update itself from the signed update list (`FERRETLINK_UPDATE_URL` overrides
+  where it is); every download is checked against the signed list first.
+- Licences are counted per technician (accounts that can sign in) or per
+  concurrent session. Going over never blocks anyone: it's noted in the
+  Licence page and the audit log.
+- When a licence expires everything keeps working for 30 days. After that
+  branding goes back to Ferret Link and signed apps stop enrolling new devices;
+  existing devices carry on.
+
+## Account and passkeys
+
+**Account** in the footer changes your password (it needs the current one and
+a fresh authenticator code, and signs your other sessions out). Passkeys are
+added in the web console at the server's public https address
+(`FERRETLINK_PUBLIC_URL`), not in the app or on an IP address.
+
 ## Windows endpoints, silently (RMM or Group Policy)
 
 `scripts/build-windows-package.sh [x86_64|aarch64]` makes a zip with the
@@ -106,7 +193,10 @@ monitoring at it.
 
 Take a backup, install the new binary over `/opt/ferretlink/bin/ferretlink-server`,
 `systemctl restart ferretlink-server`, check `/healthz`. Compare the allowed
-paths in your Caddyfile with the example: new releases can add some.
+paths in your Caddyfile with the example: new releases can add some. (The one-time
+support page, first-run page, installers and licence/branding need
+`/agent/redeem`, `/support*`, `/first-run*`, `/tech/download*`, `/tech/password`
+and `/branding.json`.)
 
 ## Putting it on the internet
 

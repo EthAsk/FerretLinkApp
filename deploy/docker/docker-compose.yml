@@ -1,0 +1,39 @@
+# FerretLink with automatic HTTPS (Caddy gets a Let's Encrypt certificate).
+#
+#   1. Point a DNS name at this computer and open ports 80 and 443.
+#   2. Put the name in a file called .env next to this one:   FERRETLINK_HOST=support.example.com
+#   3. docker compose up -d
+#   4. Open https://support.example.com/admin/ . The setup token it asks for:
+#        docker compose logs ferretlink | grep -A1 "setup token"
+#
+# Put installers (Windows package, macOS installer) in ./downloads and the
+# one-time support tool zips in ./runners; they appear in the console and on
+# the support page.
+services:
+  ferretlink:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    restart: unless-stopped
+    environment:
+      FERRETLINK_PUBLIC_URL: https://${FERRETLINK_HOST:?set FERRETLINK_HOST in .env}
+    volumes:
+      - data:/data
+      - ./downloads:/usr/share/ferretlink/downloads:ro
+      - ./runners:/usr/share/ferretlink/runners:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      FERRETLINK_HOST: ${FERRETLINK_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [ferretlink]
+volumes:
+  data:
+  caddy_data:

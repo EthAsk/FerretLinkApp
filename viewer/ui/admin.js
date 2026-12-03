@@ -8,7 +8,9 @@ let auditEntries = [];
 function onMe(m) {
   me = m;
   $("#me").textContent = m.username;
-  $("#btn-techs").hidden = !m.admin;
+  // Global administrators get the FerretLink section; tenant-level user
+  // management is under Organisation.
+  $("#btn-fladmin").hidden = !(m.admin && !m.limited);
   // New tenants need access to the whole organisation.
   $("#org-add-tenant").hidden = !!m.limited;
   newAccess = accessPicker($("#tech-new-access"), true, []);
@@ -17,7 +19,7 @@ function onMe(m) {
 // ---------------------------------------------------------------------------
 // Access (what part of the organisation someone can work on)
 
-const KIND_LABEL = { tenant: "Tenant", company: "Company", site: "Site" };
+const ORG_KIND_LABEL = { tenant: "Tenant", company: "Company", site: "Site" };
 
 /** Can I hand out this item? (It, or something above it, is in my scope.) */
 function canGrant(kind, id, tenant, company) {
@@ -34,7 +36,7 @@ function orgName(kind, id) {
       for (const s of c.sites) if (kind === "site" && s.id === id) return `${t.name} › ${c.name} › ${s.name}`;
     }
   }
-  return `${KIND_LABEL[kind] || kind} ${id} (deleted)`;
+  return `${ORG_KIND_LABEL[kind] || kind} ${id} (deleted)`;
 }
 
 function describeAccess(t) {
@@ -79,7 +81,7 @@ function accessPicker(box, wholeDefault, selected, labels = {}) {
     c.type = "checkbox";
     c.checked = selected.some((s) => s.kind === kind && s.id === id);
     boxes.push({ c, kind, id });
-    l.append(c, document.createTextNode(text), el("span", "kind", KIND_LABEL[kind].toLowerCase()));
+    l.append(c, document.createTextNode(text), el("span", "kind", ORG_KIND_LABEL[kind].toLowerCase()));
     tree.append(l);
   };
   for (const t of org) {
@@ -115,6 +117,8 @@ function renderTechs() {
   const list = $("#tech-list");
   list.replaceChildren();
   for (const t of techs) {
+    if (techsTenant !== null && t.limited && !t.scopes.some((x) => scopeInTenant(x, techsTenant))) continue;
+    const globalHere = techsTenant !== null && !t.limited;
     const li = el("li", "tech-row");
     const name = el("span", "label", t.username);
     if (t.admin) name.append(el("span", "tag admin", "admin"));
@@ -123,7 +127,9 @@ function renderTechs() {
     name.append(el("span", "meta", t.last_sign_in ? `last signed in ${fmt(t.last_sign_in)}` : "never signed in"));
     name.append(el("span", "access", describeAccess(t)));
     li.append(name);
-    if (me && t.username !== me.username) {
+    if (globalHere) {
+      li.append(el("span", "meta", "global: managed under FerretLink"));
+    } else if (me && t.username !== me.username) {
       const edit = el("div", "access-edit");
       edit.hidden = true;
       li.append(
@@ -165,25 +171,44 @@ function onSetupCode(m) {
   $("#tech-code-expiry").textContent = `Works once, until ${fmt(m.expires)}. It won't be shown again.`;
 }
 
-$("#btn-techs").addEventListener("click", () => {
+// null = everyone (global administrators); a tenant id = just that tenant's people.
+let techsTenant = null;
+
+function openTechs(tenantId) {
+  techsTenant = tenantId;
   $("#techs-error").textContent = "";
   $("#tech-code").hidden = true;
-  newAccess = accessPicker($("#tech-new-access"), true, []);
+  const t = tenantId === null ? null : org.find((x) => x.id === tenantId);
+  $("#techs-title").textContent = t ? `Technicians: ${t.name}` : "Technicians (everyone)";
+  $("#tech-new-access").hidden = !!t;
+  newAccess = t ? null : accessPicker($("#tech-new-access"), true, []);
   renderTechs();
   send({ type: "list_techs" });
   $("#techs").showModal();
-});
+}
+
+/** Does this access item sit inside the tenant? */
+function scopeInTenant(s, tenantId) {
+  const t = org.find((x) => x.id === tenantId);
+  if (!t) return false;
+  if (s.kind === "tenant") return s.id === tenantId;
+  return t.companies.some((c) => (s.kind === "company" ? c.id === s.id : c.sites.some((x) => x.id === s.id)));
+}
+
+$("#btn-fladmin").addEventListener("click", () => $("#fladmin").showModal());
+$("#fladmin-close").addEventListener("click", () => $("#fladmin").close());
+$("#btn-techs").addEventListener("click", () => { $("#fladmin").close(); openTechs(null); });
 $("#techs-close").addEventListener("click", () => { $("#tech-code").hidden = true; $("#techs").close(); });
 $("#tech-add").addEventListener("click", () => {
   const username = $("#tech-name").value.trim().toLowerCase();
   $("#techs-error").textContent = "";
   if (!username) { $("#techs-error").textContent = "Enter a username."; return; }
-  const scopes = newAccess ? newAccess() : [];
+  const scopes = techsTenant !== null ? [{ kind: "tenant", id: techsTenant }] : newAccess ? newAccess() : [];
   if (!scopes) { $("#techs-error").textContent = "Tick at least one tenant, company or site this technician can work on."; return; }
   send({ type: "create_tech", username, admin: $("#tech-admin").checked, scopes });
   $("#tech-name").value = "";
   $("#tech-admin").checked = false;
-  newAccess = accessPicker($("#tech-new-access"), true, []);
+  if (techsTenant === null) newAccess = accessPicker($("#tech-new-access"), true, []);
 });
 $("#tech-code-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText($("#tech-code-value").textContent); $("#tech-code-copy").textContent = "Copied"; }
@@ -259,4 +284,33 @@ $("#link-confirm").addEventListener("close", () => {
     identity: (d && d.identity) || "",
     os: (d && d.os) || "",
   }).catch((err) => { $("#status").textContent = String(err); });
+});
+
+// ---------------------------------------------------------------------------
+// My account: change password and passkeys
+
+$("#btn-account").addEventListener("click", async () => {
+  $("#pw-error").textContent = ""; $("#pw-ok").textContent = "";
+  $("#pw-form").reset();
+  const web = !!(window.__TAURI__ && window.__TAURI__.web);
+  const pkReady = !$("#pk-section").hidden;
+  $("#acct-pk-text").hidden = pkReady;
+  if (pkReady && window.refreshPasskeys) window.refreshPasskeys();
+  $("#acct-pk-text").textContent = pkReady
+    ? ""
+    : web
+      ? "Passkeys work only at the server's public https address (not an IP address or a private name). Open the console there to add one."
+      : "Passkeys are added in the web console, at your server's public https address (for example https://console.example.com/admin/). Open it in a browser, sign in, and choose Account.";
+  $("#account").showModal();
+});
+$("#account-close").addEventListener("click", () => $("#account").close());
+$("#pw-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  $("#pw-error").textContent = ""; $("#pw-ok").textContent = "";
+  if ($("#pw-new").value !== $("#pw-new2").value) { $("#pw-error").textContent = "The two new passwords don't match."; return; }
+  $("#pw-submit").disabled = true;
+  invoke("change_password", { current: $("#pw-current").value, code: $("#pw-code").value.trim(), new: $("#pw-new").value })
+    .then(() => { $("#pw-form").reset(); $("#pw-ok").textContent = "Password changed."; })
+    .catch((err) => { $("#pw-error").textContent = String(err); })
+    .finally(() => { $("#pw-submit").disabled = false; });
 });

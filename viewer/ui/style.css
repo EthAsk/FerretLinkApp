@@ -10,7 +10,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--text); font: 14px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif;
-       display: grid; grid-template-columns: 280px 1fr; grid-template-rows: 1fr 28px; height: 100vh; }
+       display: grid; grid-template-columns: 280px 1fr; grid-template-rows: 1fr auto; height: 100vh; }
 aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 aside header { padding: 16px; font-weight: 650; font-size: 15px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
 aside header .logo { width: 28px; height: 28px; border-radius: 7px; }
@@ -46,7 +46,8 @@ button:disabled { opacity: .45; cursor: default; }
 button { border: 0; border-radius: 10px; padding: 0 16px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
 footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); background: var(--panel); }
 
-footer { display: flex; align-items: center; gap: 6px; }
+footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 28px; }
+.fladmin-list { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 footer #status { flex: 1; }
 button.link { background: none; color: var(--accent); padding: 4px 6px; font-weight: 600; }
 dialog { border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; width: min(440px, 92vw); background: var(--panel); color: var(--text); }
@@ -66,6 +67,11 @@ dialog .hint { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; }
 .group.company { color: var(--text); font-size: 12px; text-transform: none; letter-spacing: 0; }
 .group.site { padding-top: 4px; font-weight: 600; text-transform: none; letter-spacing: 0; font-size: 11.5px; }
 .group .count { font-weight: 500; margin-left: 4px; }
+.group.fold { cursor: pointer; user-select: none; border-radius: 6px; }
+.group.fold:hover { background: var(--bg); }
+.group.fold:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.group .chev { display: inline-block; width: 14px; font-size: 10px; color: var(--muted); }
+.group.site .chev { margin-left: 10px; } .group.company .chev { margin-left: 5px; }
 /* dialogs */
 dialog.wide { width: min(640px, 94vw); max-height: 86vh; }
 .dialog-head { display: flex; align-items: center; gap: 12px; }
@@ -210,3 +216,7 @@ label.inline { flex-direction: row !important; align-items: center; gap: 6px !im
 #device-consent-box select { width: 100%; }
 .pk-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 #si-passkey { width: 100%; margin-top: 6px; }
+
+.onetime-btn { margin: 0 12px 6px; padding: 7px 10px; font-size: 13px; }
+.bigcode { font: 600 28px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .2em; }
+.tag { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; background: var(--them); color: var(--muted); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }

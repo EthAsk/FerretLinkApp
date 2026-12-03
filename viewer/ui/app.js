@@ -34,6 +34,7 @@ function deviceRow(d) {
   const name = document.createElement("div");
   name.className = "name";
   name.textContent = label(d);
+  if (d.temporary) { const t = document.createElement("span"); t.className = "tag"; t.textContent = "one-time"; name.append(t); }
   const os = document.createElement("div");
   os.className = "os";
   os.textContent = d.online ? d.os : `${d.os} · last seen ${fmt(d.last_seen)}`;
@@ -50,10 +51,33 @@ function deviceRow(d) {
   return li;
 }
 
-function heading(text, cls, count) {
+// Groups the user folded away, remembered between visits ("t:1", "c:4", "s:9").
+const collapsed = new Set((() => { try { return JSON.parse(localStorage.getItem("fl_collapsed") || "[]"); } catch { return []; } })());
+function saveCollapsed() { try { localStorage.setItem("fl_collapsed", JSON.stringify([...collapsed])); } catch { /* ignore */ } }
+
+/** A fold-away heading. `key` identifies the group; while searching everything is open. */
+function heading(text, cls, count, key) {
   const li = document.createElement("li");
   li.className = "group " + cls;
-  li.textContent = text;
+  if (key) {
+    const open = !collapsed.has(key) || !!$("#search").value.trim();
+    li.classList.add("fold");
+    li.setAttribute("role", "button");
+    li.tabIndex = 0;
+    li.setAttribute("aria-expanded", String(open));
+    const chev = document.createElement("span");
+    chev.className = "chev";
+    chev.textContent = open ? "▾" : "▸";
+    li.append(chev);
+    const toggle = () => {
+      if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
+      saveCollapsed();
+      renderDevices();
+    };
+    li.addEventListener("click", toggle);
+    li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  }
+  li.append(document.createTextNode(text));
   if (count !== undefined) {
     const c = document.createElement("span");
     c.className = "count";
@@ -76,26 +100,30 @@ function renderDevices() {
   const sortDevices = (a, b) => (b.online - a.online) || label(a).localeCompare(label(b));
   const all = [...devices.values()].filter(match);
   const showTenant = org.length > 1;
+  const isOpen = (key) => !!q || !collapsed.has(key);
   for (const t of org) {
     const inTenant = all.filter((d) => placeOf(d)?.tenant.id === t.id);
     if (!inTenant.length) continue;
-    if (showTenant) list.append(heading(t.name, "tenant"));
+    if (showTenant) list.append(heading(t.name, "tenant", inTenant.length, `t:${t.id}`));
+    if (showTenant && !isOpen(`t:${t.id}`)) continue;
     for (const c of t.companies) {
       const inCompany = inTenant.filter((d) => placeOf(d).company.id === c.id);
       if (!inCompany.length) continue;
-      list.append(heading(c.name, "company"));
+      list.append(heading(c.name, "company", inCompany.length, `c:${c.id}`));
+      if (!isOpen(`c:${c.id}`)) continue;
       for (const site of c.sites) {
         const inSite = inCompany.filter((d) => d.site_id === site.id).sort(sortDevices);
         if (!inSite.length) continue;
-        list.append(heading(site.name, "site", inSite.length));
+        list.append(heading(site.name, "site", inSite.length, `s:${site.id}`));
+        if (!isOpen(`s:${site.id}`)) continue;
         for (const d of inSite) list.append(deviceRow(d));
       }
     }
   }
   const loose = all.filter((d) => !placeOf(d)).sort(sortDevices);
   if (loose.length) {
-    list.append(heading("No site", "company"));
-    for (const d of loose) list.append(deviceRow(d));
+    list.append(heading("No site", "company", loose.length, "n:0"));
+    if (isOpen("n:0")) for (const d of loose) list.append(deviceRow(d));
   }
   $("#empty-devices").hidden = devices.size > 0;
   $("#empty-devices").textContent = "No devices yet. Open Organisation (bottom right) to add a company and site, then create an enrolment key.";
@@ -203,9 +231,20 @@ async function init() {
         onServerError(m.reason);
         onToolError(m.reason);
         onAdminError(m.reason);
+        onLicenceError(m.reason);
+        onOneTimeError(m.reason);
         break;
       case "me":
         onMe(m);
+        break;
+      case "one_time":
+        onOneTime(m.codes);
+        break;
+      case "one_time_created":
+        onOneTimeCreated(m);
+        break;
+      case "licence_state":
+        onLicence(m);
         break;
       case "techs":
         onTechs(m.techs);

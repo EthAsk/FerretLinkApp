@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+# Data (accounts, devices, audit log) is kept on remove; "purge" deletes it.
+if [ "$1" = purge ]; then
+  rm -rf /var/lib/ferretlink
+  deluser --system ferretlink >/dev/null 2>&1 || true
+fi
+exit 0

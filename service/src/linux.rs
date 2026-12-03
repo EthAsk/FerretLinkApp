@@ -259,6 +259,27 @@ fn run() -> Result<(), String> {
             std::env::set_var("FERRETLINK_ALLOW_INSECURE", "1");
         }
     }
+    // Signed auto-update (only with a licensed server): the new program is
+    // checked against the signed update list first. Replace this one and
+    // exit; systemd starts the new one.
+    ferretlink_core::set_updater(ferretlink_core::Updater {
+        kind: "service",
+        apply: Box::new(|bytes| {
+            let new = format!("{BINARY}.new");
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o755)
+                .open(&new)
+                .map_err(|e| format!("can't write {new}: {e}"))?;
+            std::io::Write::write_all(&mut f, &bytes).map_err(|e| e.to_string())?;
+            drop(f);
+            std::fs::rename(&new, BINARY).map_err(|e| format!("can't replace {BINARY}: {e}"))?;
+            eprintln!("updated; restarting");
+            std::process::exit(0);
+        }),
+    });
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

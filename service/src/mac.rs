@@ -456,6 +456,28 @@ async fn run_daemon() -> Result<(), String> {
         cfg.enrol = None;
         let _ = save_config(&cfg);
     }
+    // Signed auto-update (only with a licensed server): the new program has
+    // been checked against the signed update list. Replace this one and exit;
+    // launchd (KeepAlive) starts the new one.
+    ferretlink_core::set_updater(ferretlink_core::Updater {
+        kind: "service",
+        apply: Box::new(|bytes| {
+            use std::os::unix::fs::OpenOptionsExt;
+            let new = format!("{AGENT_EXE}.new");
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o755)
+                .open(&new)
+                .map_err(|e| format!("can't write {new}: {e}"))?;
+            std::io::Write::write_all(&mut f, &bytes).map_err(|e| e.to_string())?;
+            drop(f);
+            std::fs::rename(&new, AGENT_EXE).map_err(|e| format!("can't replace {AGENT_EXE}: {e}"))?;
+            log("updated; restarting");
+            std::process::exit(0);
+        }),
+    });
     let (ui, agent) = prepare_sockets()?;
     let (events, _) = broadcast::channel::<UiEvent>(256);
     let _ = ui_events().set(events.clone());

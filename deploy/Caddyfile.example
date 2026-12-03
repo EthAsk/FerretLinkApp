@@ -11,7 +11,7 @@
 https://SERVER_ADDRESS {
 	tls internal
 
-	@allowed path / /admin /admin/* /agent/ws /agent/tunnel /agent/enrol /agent/tool /tech/ws /tech/tunnel /tech/tool /tech/login /tech/logout /tech/forget /tech/setup /tech/session /tech/passkey/* /healthz
+	@allowed path / /admin /admin/* /agent/ws /agent/tunnel /agent/enrol /agent/redeem /agent/tool /tech/ws /tech/tunnel /tech/tool /tech/login /tech/logout /tech/forget /tech/setup /tech/password /tech/session /tech/passkey/* /tech/downloads /tech/download/* /support /support/* /first-run /first-run.js /branding.json /healthz
 	handle @allowed {
 		reverse_proxy 127.0.0.1:8443
 	}

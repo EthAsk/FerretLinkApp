@@ -26,7 +26,8 @@ use windows::Win32::System::Threading::{
 use windows_service::{
     define_windows_service,
     service::{
-        ServiceAccess, ServiceControl, ServiceControlAccept, ServiceErrorControl, ServiceExitCode,
+        ServiceAccess, ServiceAction, ServiceActionType, ServiceControl, ServiceControlAccept,
+        ServiceErrorControl, ServiceExitCode, ServiceFailureActions, ServiceFailureResetPeriod,
         ServiceInfo, ServiceStartType, ServiceState, ServiceStatus, ServiceType,
     },
     service_control_handler::{self, ServiceControlHandlerResult},
@@ -208,6 +209,18 @@ fn install(
             .map_err(|e| e.to_string())?,
     };
     let _ = service.set_description("FerretLink remote support");
+    // Restart after a failure; a signed update replaces the program and exits
+    // so Windows starts the new one.
+    let _ = service.update_failure_actions(ServiceFailureActions {
+        reset_period: ServiceFailureResetPeriod::After(Duration::from_secs(86400)),
+        reboot_msg: None,
+        command: None,
+        actions: Some(vec![
+            ServiceAction { action_type: ServiceActionType::Restart, delay: Duration::from_secs(5) },
+            ServiceAction { action_type: ServiceActionType::Restart, delay: Duration::from_secs(30) },
+            ServiceAction { action_type: ServiceActionType::Restart, delay: Duration::from_secs(60) },
+        ]),
+    });
     let _ = service.start::<&str>(&[]);
     println!("FerretLink service installed and started.");
     Ok(())
@@ -301,6 +314,27 @@ async fn run_service(mut stop: watch::Receiver<bool>) -> Result<(), String> {
         cfg.enrol = None;
         let _ = save_config(&cfg);
     }
+
+    // Signed auto-update (only with a licensed server): the new program has
+    // been checked against the signed update list. A running program can be
+    // renamed but not overwritten: move it aside, put the new one in its place
+    // and exit with an error so the service manager restarts it.
+    ferretlink_core::set_updater(ferretlink_core::Updater {
+        kind: "service",
+        apply: Box::new(|bytes| {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let new = exe.with_extension("exe.new");
+            let old = exe.with_extension("exe.old");
+            std::fs::write(&new, &bytes).map_err(|e| format!("can't write the update: {e}"))?;
+            let _ = std::fs::remove_file(&old);
+            std::fs::rename(&exe, &old).map_err(|e| format!("can't move the old program aside: {e}"))?;
+            if let Err(e) = std::fs::rename(&new, &exe) {
+                let _ = std::fs::rename(&old, &exe);
+                return Err(format!("can't put the update in place: {e}"));
+            }
+            std::process::exit(1);
+        }),
+    });
 
     let (events, _) = broadcast::channel::<UiEvent>(256);
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<UiCommand>();

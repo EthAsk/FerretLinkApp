@@ -27,7 +27,9 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
-case "$URL" in wss://*/agent/ws) ;; *) echo "--url wss://HOST/agent/ws is required" >&2; exit 2 ;; esac
+# Without --url the package only installs the files; the per-site installer
+# the server hands out runs `install --url ... --enrol ...` afterwards.
+case "$URL" in ""|wss://*/agent/ws) ;; *) echo "--url must look like wss://HOST/agent/ws" >&2; exit 2 ;; esac
 [ -z "$CA" ] || [ -f "$CA" ] || { echo "no such file: $CA" >&2; exit 2; }
 
 ID="${FERRETLINK_SIGN_ID:-FerretLink Local Signing}"
@@ -82,7 +84,8 @@ codesign --force --timestamp=none -s "$ID" --identifier app.ferretlink.agent "$A
 
 # Install scripts. Arguments are quoted for the shell here, once.
 q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
-ARGS="--url $(q "$URL")"
+ARGS=""
+[ -z "$URL" ] || ARGS="--url $(q "$URL")"
 if [ -n "$CA" ]; then
   cp "$CA" "$WORK/scripts/server-ca.pem"
   ARGS="$ARGS --ca \"\$HERE/server-ca.pem\""
@@ -104,6 +107,7 @@ cat > "$WORK/scripts/postinstall" <<SH
 HERE=\$(cd "\$(dirname "\$0")" && pwd)
 exec "/Library/Application Support/FerretLink/FerretLink Agent.app/Contents/MacOS/ferretlink-service" install $ARGS
 SH
+[ -n "$ARGS" ] || printf '#!/bin/sh\nexit 0\n' > "$WORK/scripts/postinstall"
 chmod 755 "$WORK/scripts/preinstall" "$WORK/scripts/postinstall"
 
 # Install exactly where we say: never "update" a copy of an app that

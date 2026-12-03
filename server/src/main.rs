@@ -23,6 +23,12 @@ use ferretlink_proto::{
 };
 
 mod auth;
+mod downloads;
+mod first_run;
+mod installers;
+mod licence;
+mod mail;
+mod onetime;
 mod passkey;
 mod backup;
 mod org;
@@ -49,6 +55,12 @@ struct AppState {
     throttle: auth::Throttle,
     /// Open backstage sessions: device id -> (tunnel id, technician).
     backstage: Mutex<HashMap<String, (String, String)>>,
+    /// Remote sessions open now (for the per-session licence).
+    open_sessions: std::sync::atomic::AtomicU32,
+    /// Wrong one-time codes tried.
+    guesses: onetime::Guesses,
+    link_guesses: onetime::Guesses,
+    mail_limit: mail::Limit,
 }
 
 fn now() -> i64 {
@@ -109,9 +121,13 @@ impl AppState {
         }
         // Native remote access identity, as first reported.
         let _ = db.execute("ALTER TABLE devices ADD COLUMN identity TEXT", []);
+        let _ = db.execute("ALTER TABLE devices ADD COLUMN temporary INTEGER NOT NULL DEFAULT 0", []);
         Self::init_org(db)?;
         Self::init_tools(db)?;
         auth::init(db)?;
+        licence::init(db)?;
+        onetime::init(db)?;
+        installers::init(db)?;
         scope::init(db)
     }
 
@@ -204,7 +220,7 @@ impl AppState {
         let online: HashSet<String> = self.agents.lock().unwrap().keys().cloned().collect();
         let db = self.db.lock().unwrap();
         let Ok(mut stmt) = db.prepare(
-            "SELECT device_id, hostname, os, last_seen, site_id, identity, require_consent FROM devices
+            "SELECT device_id, hostname, os, last_seen, site_id, identity, require_consent, temporary FROM devices
               WHERE secret_hash IS NOT NULL ORDER BY last_seen DESC",
         ) else {
             return vec![];
@@ -218,6 +234,7 @@ impl AppState {
                 site_id: r.get::<_, Option<i64>>(4)?.unwrap_or(0),
                 identity: r.get::<_, Option<String>>(5)?.unwrap_or_default(),
                 require_consent: r.get::<_, Option<bool>>(6)?,
+                temporary: r.get::<_, Option<bool>>(7)?.unwrap_or(false),
                 online: false,
             })
         });
@@ -307,6 +324,11 @@ async fn agent_enrol(
         .chars()
         .take(64)
         .collect();
+    // Signed apps only enrol with a licensed server. Say so before the key is used up.
+    if header(&headers, "x-ferretlink-licensed-only").is_some() && !st.licence_status().state.paid() {
+        st.audit("enrol", "enrolment refused (signed app, server has no valid licence)");
+        return (StatusCode::PAYMENT_REQUIRED, "licence").into_response();
+    }
     let Some((device_id, secret, site_id)) = st.enrol(key, &hostname, &os) else {
         // Slow down guessing; keys are ~99 bits so this is belt and braces.
         tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -323,8 +345,13 @@ async fn agent_enrol(
     let _ = st.techs.send(Msg::EnrolKeys {
         keys: st.enrol_keys(),
     });
+    let licence = st.licence_text();
     ws.max_message_size(4096)
         .on_upgrade(move |mut sock| async move {
+            // The licence first, so a signed app can check it before keeping the credentials.
+            if let Ok(j) = serde_json::to_string(&Msg::Licence { text: licence }) {
+                let _ = sock.send(Message::Text(j)).await;
+            }
             let m = Msg::Enrolled { device_id, secret };
             if let Ok(j) = serde_json::to_string(&m) {
                 let _ = sock.send(Message::Text(j)).await;
@@ -383,6 +410,13 @@ async fn handle_agent(socket: WebSocket, st: Arc<AppState>, device: String) {
         messages: st.history(&device_id),
     };
     if let Ok(j) = serde_json::to_string(&hist) {
+        let _ = tx.send(Message::Text(j)).await;
+    }
+    // Licence and branding, for signed apps, auto-update and white label.
+    if let Ok(j) = serde_json::to_string(&Msg::AgentInfo {
+        licence: st.licence_text(),
+        branding: st.branding(),
+    }) {
         let _ = tx.send(Message::Text(j)).await;
     }
     eprintln!("agent connected: {device_id}");
@@ -512,11 +546,32 @@ fn for_tech(st: &AppState, m: Msg, s: &Session, a: &Access) -> Option<Msg> {
         Msg::EnrolKeys { keys } => Some(Msg::EnrolKeys {
             keys: a.enrol_keys(keys),
         }),
+        // Licence details are for admins with the whole organisation; everyone
+        // else only needs the branding.
+        Msg::LicenceState { licence, branding } => Some(Msg::LicenceState {
+            licence: if s.admin && !a.limited { licence } else { Default::default() },
+            branding,
+        }),
+        Msg::OneTime { codes } => Some(Msg::OneTime {
+            codes: codes.into_iter().filter(|c| a.site(c.site_id)).collect(),
+        }),
         Msg::Audit { entries } => Some(Msg::Audit {
             entries: a.audit(st, &s.username, entries),
         }),
         m => Some(m),
     }
+}
+
+/// The licence page's data. `full`: with the licence details (admins).
+fn licence_msg(st: &AppState, full: bool) -> Msg {
+    Msg::LicenceState {
+        licence: if full { st.licence_info() } else { Default::default() },
+        branding: st.branding(),
+    }
+}
+
+fn licence_changed(st: &AppState) {
+    let _ = st.techs.send(licence_msg(st, true));
 }
 
 const OUT_OF_SCOPE: &str = "That's outside the part of the organisation you can work on.";
@@ -543,6 +598,8 @@ async fn handle_tech(socket: WebSocket, st: Arc<AppState>, session: Session) {
             keys: st.enrol_keys(),
         },
         Msg::Tools { tools: st.tools() },
+        licence_msg(&st, session.admin && !access.limited),
+        Msg::OneTime { codes: st.onetime_list() },
     ];
     if session.admin {
         first.push(Msg::Techs {
@@ -859,6 +916,31 @@ fn admin(st: &AppState, s: &Session, a: &Access, m: Msg) -> Option<Msg> {
                 None
             })
         }
+        Msg::CreateOneTime { site_id, label } => st.create_onetime(site_id, &label, who).map(|(code, expires)| {
+            st.audit_as(who, "one-time", &format!("code made for site {site_id}{}", if label.trim().is_empty() { String::new() } else { format!(" (\"{}\")", label.trim()) }));
+            let _ = st.techs.send(Msg::OneTime { codes: st.onetime_list() });
+            Some(Msg::OneTimeCreated { code, expires, label: label.trim().to_string() })
+        }),
+        Msg::ListOneTime => Ok(Some(Msg::OneTime { codes: st.onetime_list().into_iter().filter(|c| a.site(c.site_id)).collect() })),
+        Msg::EndOneTime { id } => st.end_onetime(id).map(|device| {
+            st.audit_as(who, device.as_deref().unwrap_or("one-time"), "ended a one-time session");
+            let _ = st.techs.send(Msg::Devices { devices: st.devices() });
+            let _ = st.techs.send(Msg::OneTime { codes: st.onetime_list() });
+            None
+        }),
+        Msg::SetLicence { .. } | Msg::SetBranding { .. } if !s.admin || a.limited => {
+            Err("Only an admin with access to the whole organisation can change the licence or branding.".into())
+        }
+        Msg::SetLicence { text } => st.set_licence(&text).map(|()| {
+            st.audit_as(who, "licence", if text.trim().is_empty() { "licence removed" } else { "licence installed" });
+            licence_changed(st);
+            None
+        }),
+        Msg::SetBranding { branding } => st.set_branding(&branding).map(|()| {
+            st.audit_as(who, "licence", &format!("branding set: {}", branding.name));
+            licence_changed(st);
+            None
+        }),
         Msg::DeleteTech { tech_id } => st.delete_tech(tech_id).map(|username| {
             st.audit_as(who, "technicians", &format!("deleted {username}"));
             techs_changed(st);
@@ -912,7 +994,8 @@ fn in_scope(st: &AppState, s: &Session, a: &Access, m: &Msg) -> Result<(), Strin
             ok(a.device(st, device_id) && a.site(*site_id))
         }
         Msg::RemoveDevice { device_id } => ok(a.device(st, device_id)),
-        Msg::CreateEnrolKey { site_id, .. } => ok(a.site(*site_id)),
+        Msg::CreateEnrolKey { site_id, .. } | Msg::CreateOneTime { site_id, .. } => ok(a.site(*site_id)),
+        Msg::EndOneTime { id } => ok(st.onetime_site(*id).is_some_and(|sid| a.site(sid))),
         Msg::RevokeEnrolKey { key_id } => ok(st
             .enrol_keys()
             .iter()
@@ -1156,7 +1239,9 @@ async fn handle_tech_tunnel(
             .unwrap()
             .insert(device.clone(), (tunnel_id.clone(), who.clone()));
     }
+    st.session_opened(&who, &device);
     let (up, down) = pipe_ws(tech, agent_sock).await;
+    st.session_closed();
     if is_backstage {
         let mut open = st.backstage.lock().unwrap();
         if open.get(&device).is_some_and(|(t, _)| *t == tunnel_id) {
@@ -1264,6 +1349,48 @@ async fn main() {
         }
     }
 
+    // Check outgoing email from the shell (settings come from the environment):
+    //   ferretlink-server mail-test you@example.com
+    if args.first().is_some_and(|a| a == "mail-test") {
+        let Some(to) = args.get(1).cloned() else {
+            eprintln!("usage: ferretlink-server mail-test ADDRESS");
+            std::process::exit(2);
+        };
+        let r = tokio::task::spawn_blocking(move || {
+            mail::send_blocking(&to, "FerretLink test email", "If you can read this, FerretLink can send email.")
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+        match r {
+            Ok(()) => {
+                println!("sent");
+                std::process::exit(0);
+            }
+            Err(e) => {
+                eprintln!("not sent: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    if args.first().is_some_and(|a| a == "healthcheck") {
+        use std::io::{Read, Write};
+        let addr = bind.replace("0.0.0.0", "127.0.0.1");
+        let ok = std::net::TcpStream::connect_timeout(
+            &addr.parse().expect("FERRETLINK_BIND is an address"),
+            std::time::Duration::from_secs(2),
+        )
+        .and_then(|mut s| {
+            s.set_read_timeout(Some(std::time::Duration::from_secs(2)))?;
+            s.write_all(b"GET /healthz HTTP/1.0\r\n\r\n")?;
+            let mut out = String::new();
+            s.read_to_string(&mut out)?;
+            Ok(out.starts_with("HTTP/1.1 200") || out.starts_with("HTTP/1.0 200"))
+        })
+        .unwrap_or(false);
+        std::process::exit(if ok { 0 } else { 1 });
+    }
+
     let db = rusqlite::Connection::open(&db_path).expect("open database");
     AppState::init_db(&db).expect("init database");
 
@@ -1276,11 +1403,20 @@ async fn main() {
         tool_fetch: Mutex::new(HashMap::new()),
         throttle: auth::Throttle::default(),
         backstage: Mutex::new(HashMap::new()),
+        open_sessions: Default::default(),
+        guesses: Default::default(),
+        link_guesses: Default::default(),
+        mail_limit: Default::default(),
     });
+    tokio::spawn(onetime::sweeper(state.clone()));
 
+    if let Some(code) = licence::cli(&args, &state) {
+        std::process::exit(code);
+    }
     if let Some(code) = auth::cli(&args, &state) {
         std::process::exit(code);
     }
+    first_run::prepare(&state);
     if std::env::var("FERRETLINK_TECH_TOKEN").is_ok() {
         eprintln!(
             "note: FERRETLINK_TECH_TOKEN is no longer used; technicians sign in with accounts"
@@ -1293,12 +1429,34 @@ async fn main() {
         .route("/tech/tunnel", get(tech_tunnel))
         .route("/agent/tunnel", get(agent_tunnel))
         .route("/agent/enrol", get(agent_enrol))
+        .route("/agent/redeem", get(onetime::agent_redeem))
+        .route("/support", get(onetime::support_page))
+        .route("/support/", get(onetime::support_page))
+        .route("/support/support.js", get(onetime::support_js))
+        .route("/support/support.css", get(onetime::support_css))
+        .route("/support/check", post(onetime::support_check))
+        .route("/support/download", post(onetime::support_download))
         .route("/tech/tool", get(tools::tech_upload))
+        .route("/tech/installers", get(installers::list))
+        .route("/tech/site/:id/link", post(installers::make_link))
+        .route("/tech/links", get(installers::list_links))
+        .route("/tech/mail", get(installers::mail_status))
+        .route("/tech/link/:id/revoke", post(installers::revoke_link))
+        .route("/install/:token", get(installers::link_page))
+        .route("/install/:token/info", get(installers::link_info))
+        .route("/install/:token/dl/:platform", get(installers::link_download))
+        .route("/support/install.js", get(installers::link_js))
+        .route("/tech/site/:id/installer", post(installers::make))
+        .route("/tech/apps", get(downloads::apps))
+        .route("/tech/app/:name", get(downloads::app))
+        .route("/tech/downloads", get(downloads::list))
+        .route("/tech/download/:name", get(downloads::get))
         .route("/tech/login", post(auth::login))
         .route("/tech/logout", post(auth::logout))
         .route("/tech/forget", post(auth::forget))
         .route("/tech/session", get(auth::session_check))
         .route("/tech/setup", post(auth::setup))
+        .route("/tech/password", post(auth::password))
         .route("/tech/passkey/info", get(passkey::info))
         .route("/tech/passkey/list", post(passkey::list))
         .route("/tech/passkey/delete", post(passkey::delete))
@@ -1311,6 +1469,9 @@ async fn main() {
         .route("/admin/", get(web::index))
         .route("/admin/:file", get(web::file))
         .route("/agent/tool", get(tools::agent_fetch))
+        .route("/branding.json", get(licence::branding_json))
+        .route("/first-run", get(first_run::page_html).post(first_run::create))
+        .route("/first-run.js", get(first_run::page_js))
         .route("/healthz", get(|| async { "ok" }))
         .with_state(state);
 

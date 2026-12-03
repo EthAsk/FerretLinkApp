@@ -6,7 +6,7 @@
   if (!info || !info.enabled) return;
 
   $("#si-passkey").hidden = false;
-  $("#btn-passkeys").hidden = false;
+  $("#pk-section").hidden = false;
 
   $("#si-passkey").addEventListener("click", async () => {
     $("#si-error").textContent = "";
@@ -51,16 +51,12 @@
     $("#pk-empty").hidden = keys.length > 0;
   }
 
-  $("#btn-passkeys").addEventListener("click", () => {
-    $("#pk-error").textContent = "";
-    refresh();
-    $("#passkeys").showModal();
-    $("#pk-name").focus();
-  });
-  $("#pk-close").addEventListener("click", () => $("#passkeys").close());
+  // Called by the Account dialog each time it opens.
+  window.refreshPasskeys = () => { $("#pk-error").textContent = ""; refresh(); };
   $("#pk-add").addEventListener("submit", async (e) => {
     e.preventDefault();
     $("#pk-error").textContent = "";
+    if (!$("#pk-code").value.trim()) { $("#pk-error").textContent = "Enter your authenticator code."; return; }
     $("#pk-add-btn").disabled = true;
     try {
       await invoke("passkey_add", { name: $("#pk-name").value.trim(), code: $("#pk-code").value.replace(/\s/g, "") });

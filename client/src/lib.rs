@@ -218,9 +218,16 @@ pub fn forget_credentials() {
     let _ = std::fs::remove_file(credentials_path());
 }
 
+/// Signed builds (made with `FERRETLINK_SIGNED_BUILD=1`) only enrol with a
+/// server that holds a valid licence. Unsigned builds work with any server.
+pub fn licensed_only() -> bool {
+    option_env!("FERRETLINK_SIGNED_BUILD").is_some_and(|v| v == "1")
+}
+
+pub const LICENCE_REFUSED: &str = "This server doesn't have a valid FerretLink licence, which the signed FerretLink app needs. Ask your IT support, or use the free build.";
+
 /// Enrol this device with a site's enrolment key. Returns (and saves) its credentials.
 pub async fn enrol(agent_ws_url: &str, key: &str) -> Result<Credentials, Error> {
-    let url = agent_ws_url.replace("/agent/ws", "/agent/enrol");
     let key: String = key
         .trim()
         .chars()
@@ -230,14 +237,41 @@ pub async fn enrol(agent_ws_url: &str, key: &str) -> Result<Credentials, Error> 
     if key.is_empty() {
         return Err("Enter the enrolment key from your IT support.".into());
     }
-    let headers = [
-        ("x-ferretlink-enrol", key),
+    enrol_with(agent_ws_url, "/agent/enrol", "x-ferretlink-enrol", key, "That enrolment key isn't valid. It may have expired or been used up.").await
+}
+
+/// Trade a one-time support code for temporary credentials (saved like any others).
+pub async fn redeem(agent_ws_url: &str, code: &str) -> Result<Credentials, Error> {
+    let code: String = code.chars().filter(char::is_ascii_digit).take(6).collect();
+    if code.len() != 6 {
+        return Err("The support code is 6 digits.".into());
+    }
+    enrol_with(agent_ws_url, "/agent/redeem", "x-ferretlink-code", code, "That support code isn't valid. It may have been used or expired. Ask your technician for a new one.").await
+}
+
+async fn enrol_with(
+    agent_ws_url: &str,
+    path: &str,
+    key_header: &'static str,
+    key: String,
+    refused: &str,
+) -> Result<Credentials, Error> {
+    let url = agent_ws_url.replace("/agent/ws", path);
+    let mut headers = vec![
+        (key_header, key),
         ("x-ferretlink-hostname", hostname()),
         ("x-ferretlink-os", std::env::consts::OS.to_string()),
     ];
+    if licensed_only() {
+        headers.push(("x-ferretlink-licensed-only", "1".into()));
+    }
     let mut ws = connect_with(&url, "", &headers).await.map_err(|e| {
         if e.to_string().contains("401") {
-            Error::from("That enrolment key isn't valid. It may have expired or been used up.")
+            Error::from(refused)
+        } else if e.to_string().contains("402") {
+            Error::from(LICENCE_REFUSED)
+        } else if e.to_string().contains("429") {
+            Error::from("Too many wrong tries. Wait a few minutes.")
         } else {
             let host = url
                 .split("://")
@@ -249,14 +283,31 @@ pub async fn enrol(agent_ws_url: &str, key: &str) -> Result<Credentials, Error> 
         }
     })?;
     use futures_util::StreamExt as _;
+    let mut licence: Option<String> = None;
     while let Some(m) = ws.next().await {
         if let Message::Text(t) = m? {
-            if let Ok(ferretlink_proto::Msg::Enrolled { device_id, secret }) =
-                serde_json::from_str(&t)
-            {
-                let c = Credentials { device_id, secret };
-                save_credentials(&c)?;
-                return Ok(c);
+            match serde_json::from_str(&t) {
+                Ok(ferretlink_proto::Msg::Licence { text }) => licence = Some(text),
+                Ok(ferretlink_proto::Msg::Enrolled { device_id, secret }) => {
+                    // Signed apps check the licence themselves; a server can't just claim one.
+                    if licensed_only() {
+                        let status = ferretlink_licence::status(
+                            licence.as_deref(),
+                            Some(&url),
+                            std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_secs() as i64)
+                                .unwrap_or(0),
+                        );
+                        if !status.state.paid() {
+                            return Err(LICENCE_REFUSED.into());
+                        }
+                    }
+                    let c = Credentials { device_id, secret };
+                    save_credentials(&c)?;
+                    return Ok(c);
+                }
+                _ => {}
             }
         }
     }
@@ -516,4 +567,98 @@ pub async fn serve_local_tunnel(
         }
     });
     Ok((local, handle))
+}
+
+// ---------------------------------------------------------------------------
+// HTTPS downloads and signed updates
+
+/// GET a URL (https, or http to loopback) and return the status and body,
+/// at most `max` bytes. Trusts the configured private CA like the rest.
+pub async fn http_get(url: &str, max: u64) -> Result<(u16, Vec<u8>), Error> {
+    let url = url.to_string();
+    let ca = tls_connector()?;
+    tokio::task::spawn_blocking(move || {
+        use std::io::Read;
+        let host = url
+            .split("://")
+            .nth(1)
+            .and_then(|r| r.split(['/', ':']).next())
+            .unwrap_or("");
+        if !url.starts_with("https://")
+            && !(url.starts_with("http://")
+                && (is_loopback(host)
+                    || std::env::var("FERRETLINK_ALLOW_INSECURE").as_deref() == Ok("1")))
+        {
+            return Err(Error::from("refusing unencrypted http:// to a remote host"));
+        }
+        let mut b = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(120));
+        if let Some(c) = ca {
+            b = b.tls_connector(std::sync::Arc::new(c));
+        }
+        let resp = match b.build().get(&url).call() {
+            Ok(r) => r,
+            Err(ureq::Error::Status(_, r)) => r,
+            Err(e) => return Err(Error::from(e.to_string())),
+        };
+        let status = resp.status();
+        let mut body = Vec::new();
+        resp.into_reader().take(max + 1).read_to_end(&mut body)?;
+        if body.len() as u64 > max {
+            return Err(Error::from("the download is bigger than allowed"));
+        }
+        Ok((status, body))
+    })
+    .await?
+}
+
+/// Signed updates for the paid edition.
+pub mod update {
+    use super::{http_get, Error};
+    use ferretlink_licence::{newer, parse_manifest, sha256_hex, Artifact};
+
+    /// Where manifests are published unless the service is told otherwise.
+    pub const DEFAULT_URL: &str = "https://ferretlink.com/updates/stable.json";
+
+    /// `linux-x86_64`, `macos-aarch64`, `windows-x86_64`...
+    pub fn platform() -> String {
+        format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+    }
+
+    /// The newer build of `kind` for this platform, if the signed manifest at
+    /// `manifest_url` lists one. Returns its version too.
+    pub async fn check(
+        manifest_url: &str,
+        current: &str,
+        kind: &str,
+    ) -> Result<Option<(String, Artifact)>, Error> {
+        let (status, body) = http_get(manifest_url, 256 * 1024).await?;
+        if status != 200 {
+            return Err(format!("the update list isn't available (HTTP {status})").into());
+        }
+        let m = parse_manifest(&String::from_utf8_lossy(&body))?;
+        if !newer(&m.version, current) {
+            return Ok(None);
+        }
+        let plat = platform();
+        Ok(m.artifacts
+            .into_iter()
+            .find(|a| a.platform == plat && a.kind == kind)
+            .map(|a| (m.version, a)))
+    }
+
+    /// Download an artifact and check its size and SHA-256 against the signed
+    /// manifest. Returns the bytes; nothing is written to disk here.
+    pub async fn download(a: &Artifact) -> Result<Vec<u8>, Error> {
+        if !a.url.starts_with("https://") && !a.url.starts_with("http://127.0.0.1") {
+            return Err("updates must come over https".into());
+        }
+        let (status, body) = http_get(&a.url, a.size.min(512 * 1024 * 1024)).await?;
+        if status != 200 {
+            return Err(format!("the download failed (HTTP {status})").into());
+        }
+        if body.len() as u64 != a.size || sha256_hex(&body) != a.sha256 {
+            return Err("the download doesn't match the signed update list; not installing it".into());
+        }
+        Ok(body)
+    }
 }

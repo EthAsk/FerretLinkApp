@@ -273,6 +273,11 @@ fn admin(outbox: tauri::State<'_, Outbox>, msg: Msg) -> Result<(), String> {
         | Msg::RevokeEnrolKey { .. }
         | Msg::DeleteTool { .. }
         | Msg::SetToolScopes { .. }
+        | Msg::SetLicence { .. }
+        | Msg::CreateOneTime { .. }
+        | Msg::ListOneTime
+        | Msg::EndOneTime { .. }
+        | Msg::SetBranding { .. }
         | Msg::RunTool { .. }
         | Msg::RunScript { .. }
         | Msg::GetRuns { .. }
@@ -767,6 +772,26 @@ async fn setup_account(
 }
 
 #[tauri::command]
+async fn change_password(
+    cfg: tauri::State<'_, Config>,
+    current: String,
+    code: String,
+    new: String,
+) -> Result<(), String> {
+    let token = cfg.token()?;
+    let body = serde_json::json!({ "current": current, "code": code, "new": new }).to_string();
+    let (status, reply) =
+        ferretlink_client::post_json(&http_url(&cfg.url(), "/tech/password"), &body, Some(&token))
+            .await
+            .map_err(|e| format!("Can't reach the server: {e}"))?;
+    if status == 200 {
+        Ok(())
+    } else {
+        Err(reason_of(status, &reply))
+    }
+}
+
+#[tauri::command]
 async fn sign_out(app: AppHandle, cfg: tauri::State<'_, Config>) -> Result<(), String> {
     if let Ok(token) = cfg.token() {
         let _ =
@@ -979,6 +1004,7 @@ fn main() {
             current_status,
             app_info,
             sign_in,
+            change_password,
             forget_computer,
             setup_account,
             sign_out,

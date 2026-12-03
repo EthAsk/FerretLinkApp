@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FerretLink Client
+Comment=Remote support: chat with your support team and share your screen when they ask
+Exec=/usr/bin/ferretlink-client
+Icon=ferretlink-client
+Terminal=false
+Categories=Network;RemoteAccess;
+StartupNotify=false

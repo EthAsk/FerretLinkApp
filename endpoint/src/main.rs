@@ -26,6 +26,15 @@ mod service_pipe;
 #[cfg(target_os = "macos")]
 mod service_socket;
 mod mac_perms;
+mod runner;
+
+/// One-time session: where its settings file is (it's deleted at the end).
+struct Runner(Mutex<Option<std::path::PathBuf>>);
+struct RunnerSettings(Option<runner::Settings>);
+
+fn runner_file(app: &AppHandle) -> Option<std::path::PathBuf> {
+    app.state::<Runner>().0.lock().unwrap().clone()
+}
 
 /// With the macOS service: the permissions its screen agent reports (the
 /// agent, not this app, records the screen). None: this app does it itself.
@@ -35,7 +44,13 @@ fn service_perms(app: &AppHandle) -> Option<mac_perms::Permissions> {
     *app.state::<ServicePerms>().0.lock().unwrap()
 }
 
+/// Set when this is a one-time session: it never uses an installed service.
+static ONE_TIME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn using_service() -> bool {
+    if ONE_TIME.load(std::sync::atomic::Ordering::Relaxed) {
+        return false;
+    }
     #[cfg(target_os = "macos")]
     return service_socket::installed();
     #[cfg(not(target_os = "macos"))]
@@ -144,6 +159,18 @@ fn relaunch(app: AppHandle) {
     }
 }
 
+/// Whether this is a one-time support session (the page then offers "End session").
+#[tauri::command]
+fn is_runner(app: AppHandle) -> bool {
+    runner_file(&app).is_some()
+}
+
+/// End a one-time session: remove what it left, and quit.
+#[tauri::command]
+fn end_session(app: AppHandle) {
+    app.exit(0);
+}
+
 /// Enrol this computer with a key from IT support.
 #[tauri::command]
 async fn enrol(app: AppHandle, key: String) -> Result<(), String> {
@@ -201,6 +228,9 @@ fn on_event(app: &AppHandle, e: UiEvent) {
         } => {
             let _ = app.emit("sharing", active);
             set_banner(app, banner, backstage);
+        }
+        UiEvent::Branding { branding } => {
+            let _ = app.emit("branding", branding);
         }
         UiEvent::Show => show(app),
         UiEvent::EnrolResult { error } => {
@@ -332,19 +362,53 @@ fn client_config() -> ClientConfig {
 
 /// Connect the UI to the core: the Windows service if it's running, otherwise in-process.
 async fn start_backend(app: AppHandle, commands: mpsc::UnboundedReceiver<UiCommand>) {
+    // A one-time session always runs on its own, never through an installed service.
+    let one_time = app.state::<RunnerSettings>().0.is_some();
     #[cfg(windows)]
-    let commands = match service_pipe::run(app.clone(), commands).await {
+    let commands = match if one_time { Err(commands) } else { service_pipe::run(app.clone(), commands).await } {
         Ok(()) => return,
         Err(c) => c,
     };
     #[cfg(target_os = "macos")]
-    let commands = match service_socket::run(app.clone(), commands).await {
+    let commands = match if one_time { Err(commands) } else { service_socket::run(app.clone(), commands).await } {
         Ok(()) => return,
         Err(c) => c,
     };
     let (events, mut rx) = tokio::sync::broadcast::channel(256);
-    let server = client_config();
+    let mut server = client_config();
     ferretlink_client::set_ca_file(server.ca_file.clone());
+    // One-time session: trade the code for temporary credentials first.
+    if let Some(settings) = app.state::<RunnerSettings>().0.clone() {
+        server.url = Some(settings.url.clone());
+        let say = |detail: &str, enrolled: bool| {
+            on_event(
+                &app,
+                UiEvent::Status {
+                    connected: false,
+                    detail: detail.into(),
+                    enrolled,
+                },
+            )
+        };
+        say("Starting your support session…", true);
+        show(&app);
+        if let Err(e) = ferretlink_client::redeem(&settings.url, &settings.code).await {
+            say(&format!("Couldn't start the session: {e}"), true);
+            // Nothing to wait for: leave the window up so the user can read why.
+            std::future::pending::<()>().await;
+        }
+        // The technician ending the session removes the credentials: then we're done.
+        let a = app.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                if ferretlink_client::load_credentials().is_none() {
+                    a.exit(0);
+                    return;
+                }
+            }
+        });
+    }
     let cfg = ferretlink_core::Config {
         url: server.url.unwrap_or_default(),
         launch_key: ferretlink_core::enrol_key_from_launch(),
@@ -362,7 +426,16 @@ async fn start_backend(app: AppHandle, commands: mpsc::UnboundedReceiver<UiComma
 
 fn main() {
     let (ctx, crx) = mpsc::unbounded_channel::<UiCommand>();
+    let one_time = runner::find();
+    if one_time.is_some() {
+        ONE_TIME.store(true, std::sync::atomic::Ordering::Relaxed);
+        runner::use_temp_credentials();
+    }
+    let runner_path = one_time.as_ref().map(|(p, _)| p.clone());
+    let cleanup_path = runner_path.clone();
     tauri::Builder::default()
+        .manage(Runner(Mutex::new(runner_path)))
+        .manage(RunnerSettings(one_time.map(|(_, s)| s)))
         .manage(Commands(ctx))
         .manage(Log(Mutex::new(Vec::new())))
         .manage(ServicePerms(Mutex::new(None)))
@@ -379,6 +452,8 @@ fn main() {
             answer_share,
             stop_sharing,
             enrol,
+            is_runner,
+            end_session,
             permissions,
             ask_permission,
             relaunch
@@ -423,6 +498,11 @@ fn main() {
             tauri::async_runtime::spawn(start_backend(app.handle().clone(), crx));
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running FerretLink");
+        .build(tauri::generate_context!())
+        .expect("error while building FerretLink")
+        .run(move |_app, event| {
+            if let (tauri::RunEvent::Exit, Some(p)) = (&event, &cleanup_path) {
+                runner::cleanup(p);
+            }
+        });
 }

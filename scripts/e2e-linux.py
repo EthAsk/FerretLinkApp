@@ -4,7 +4,7 @@
 #   python3 scripts/e2e-linux.py
 import base64, hashlib, hmac, json, os, shutil, struct, subprocess, sys, tempfile, time, urllib.request
 
-B = os.path.abspath("target/debug")
+B = os.environ.get("FERRETLINK_BIN") or os.path.abspath("target/debug")
 T = tempfile.mkdtemp(prefix="fl-e2e-")
 PORT = 8977
 base, ws = f"http://127.0.0.1:{PORT}", f"ws://127.0.0.1:{PORT}"

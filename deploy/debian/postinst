@@ -1,0 +1,21 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  getent group ferretlink >/dev/null || addgroup --system ferretlink
+  getent passwd ferretlink >/dev/null || adduser --system --ingroup ferretlink --home /var/lib/ferretlink --no-create-home --shell /usr/sbin/nologin ferretlink
+  install -d -o ferretlink -g ferretlink -m 0700 /var/lib/ferretlink
+  install -d -m 0755 /usr/share/ferretlink/runners /usr/share/ferretlink/downloads
+  chown root:ferretlink /etc/ferretlink/server.env
+  chmod 0640 /etc/ferretlink/server.env
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    systemctl enable ferretlink-server.service >/dev/null 2>&1 || true
+    systemctl restart ferretlink-server.service || true
+    echo
+    echo "FerretLink server is running on 127.0.0.1:8443."
+    echo "Next: put HTTPS in front (see /usr/share/doc/ferretlink-server/Caddyfile.example),"
+    echo "then open https://YOUR-ADDRESS/admin/ and create the first administrator."
+    echo "The setup token it asks for: sudo cat /var/lib/ferretlink/first-run-token"
+  fi
+fi
+exit 0

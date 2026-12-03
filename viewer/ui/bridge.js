@@ -186,6 +186,7 @@
       }
       case "setup_account":
         return postJson("/tech/setup", { username: args.username, setup_code: args.setupCode, password: args.password, code: args.code });
+      case "change_password": return postJson("/tech/password", { current: args.current, code: args.code, new: args.new });
       case "sign_out": {
         signedIn = false;
         try { await fetch("/tech/logout", { method: "POST", credentials: "same-origin" }); } catch { /* ignore */ }

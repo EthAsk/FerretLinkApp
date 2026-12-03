@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get support</title>
+<link rel="stylesheet" href="/support/support.css">
+<script src="/support/support.js" defer></script>
+</head>
+<body>
+<main>
+  <img id="logo" src="/admin/logo.png" alt="" width="64" height="64">
+  <h1 id="title">Get support</h1>
+  <section id="step-code">
+    <p>Enter the 6-digit code your technician gave you.</p>
+    <form id="code-form">
+      <input id="code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000000" aria-label="Support code" autofocus required>
+      <button type="submit" id="code-go">Continue</button>
+    </form>
+  </section>
+  <section id="step-download" hidden>
+    <p id="for"></p>
+    <ol>
+      <li>Download the support tool for your computer.</li>
+      <li>Open the downloaded file and <strong>extract everything</strong>, then run <span id="run-name">the program</span>.</li>
+      <li>Your technician will ask to see your screen. You choose whether to allow it.</li>
+    </ol>
+    <div id="downloads"></div>
+    <p class="hint" id="warning"></p>
+  </section>
+  <p id="error" role="alert"></p>
+  <footer>
+    <p id="support-text"></p>
+    <p class="hint" id="powered">Powered by Ferret Link</p>
+  </footer>
+</main>
+</body>
+</html>

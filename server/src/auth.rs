@@ -413,6 +413,45 @@ impl AppState {
         .is_some()
     }
 
+    /// Change a signed-in technician's password. Needs the current password
+    /// and a fresh authenticator code; every other session and remembered
+    /// computer is signed out.
+    fn change_password(&self, s: &Session, current: &str, code: &str, new: &str) -> Result<(), String> {
+        if new.chars().count() < MIN_PASSWORD_LEN || new.len() > MAX_PASSWORD_LEN {
+            return Err(format!("Choose a password of at least {MIN_PASSWORD_LEN} characters."));
+        }
+        let (hash, secret, last_step): (Option<String>, Option<Vec<u8>>, i64) = {
+            let db = self.db.lock().unwrap();
+            db.query_row(
+                "SELECT pw_hash, totp_secret, last_step FROM tech WHERE id = ?1",
+                [s.tech_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(|e| e.to_string())?
+        };
+        let (Some(hash), Some(secret)) = (hash, secret) else {
+            return Err("This account isn't set up.".into());
+        };
+        let ok = current.len() <= MAX_PASSWORD_LEN && check_password(current, &hash);
+        let step = if ok { match_code(&secret, code, last_step) } else { None };
+        let Some(step) = step else {
+            return Err("The current password or authenticator code is wrong.".into());
+        };
+        let new_hash = hash_password(new)?;
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "UPDATE tech SET pw_hash = ?2, last_step = ?3 WHERE id = ?1",
+            params![s.tech_id, new_hash, step],
+        )
+        .map_err(|e| e.to_string())?;
+        let _ = db.execute(
+            "DELETE FROM tech_session WHERE tech_id = ?1 AND token_hash != ?2",
+            params![s.tech_id, s.token_hash],
+        );
+        let _ = db.execute("DELETE FROM tech_remember WHERE tech_id = ?1", [s.tech_id]);
+        Ok(())
+    }
+
     fn end_session(&self, token: &str) {
         let db = self.db.lock().unwrap();
         let _ = db.execute(
@@ -722,6 +761,12 @@ pub fn same_origin(headers: &HeaderMap) -> bool {
     let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
     match (host, origin) {
         (Some(h), Some(o)) => o == format!("https://{h}") || o == format!("http://{h}"),
+        // Browsers leave Origin off same-page GET requests (Safari always does);
+        // they say where the request came from in Sec-Fetch-Site, which a
+        // page's script can't set.
+        (Some(_), None) => {
+            headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) == Some("same-origin")
+        }
         _ => false,
     }
 }
@@ -959,6 +1004,49 @@ pub async fn forget(
         ),
     );
     r
+}
+
+#[derive(serde::Deserialize)]
+pub struct PasswordRequest {
+    current: String,
+    code: String,
+    new: String,
+}
+
+/// POST /tech/password: change your own password.
+pub async fn password(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<PasswordRequest>,
+) -> Response {
+    let Some(s) = tech_auth(&st, &headers) else {
+        return error(StatusCode::UNAUTHORIZED, "Sign in first.");
+    };
+    let ip = client_ip(&headers);
+    if st.throttle.blocked(&ip) {
+        return error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many wrong tries from here. Wait a few minutes.",
+        );
+    }
+    let st2 = st.clone();
+    let s2 = s.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        st2.change_password(&s2, &req.current, &req.code, &req.new)
+    })
+    .await
+    .unwrap_or_else(|_| Err("That didn't work.".into()));
+    match result {
+        Ok(()) => {
+            st.audit_as(&s.username, "sign-in", &format!("changed their password from {ip}; other sessions signed out"));
+            no_store(Json(serde_json::json!({ "ok": true })).into_response())
+        }
+        Err(reason) => {
+            st.throttle.fail(&ip);
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            error(StatusCode::BAD_REQUEST, &reason)
+        }
+    }
 }
 
 /// POST /tech/setup

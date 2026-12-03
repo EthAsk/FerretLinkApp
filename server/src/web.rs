@@ -45,6 +45,21 @@ const FILES: &[(&str, &str, &[u8])] = &[
         ui!("passkeys.js"),
     ),
     (
+        "licence.js",
+        "text/javascript; charset=utf-8",
+        ui!("licence.js"),
+    ),
+    (
+        "onetime.js",
+        "text/javascript; charset=utf-8",
+        ui!("onetime.js"),
+    ),
+    (
+        "downloads.js",
+        "text/javascript; charset=utf-8",
+        ui!("downloads.js"),
+    ),
+    (
         "bridge.js",
         "text/javascript; charset=utf-8",
         ui!("bridge.js"),
@@ -87,7 +102,11 @@ pub async fn home() -> Redirect {
     Redirect::permanent("/admin/")
 }
 
-pub async fn index() -> Response {
+pub async fn index(axum::extract::State(st): axum::extract::State<std::sync::Arc<crate::AppState>>) -> Response {
+    // A brand-new server has no accounts: go and create the first one.
+    if !st.has_techs() {
+        return Redirect::temporary("/first-run").into_response();
+    }
     serve("index.html")
 }
 

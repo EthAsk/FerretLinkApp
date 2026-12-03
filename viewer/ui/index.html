@@ -12,11 +12,15 @@
   <script src="admin.js" defer></script>
   <script src="signin.js" defer></script>
   <script src="passkeys.js" defer></script>
+  <script src="licence.js" defer></script>
+  <script src="onetime.js" defer></script>
+  <script src="downloads.js" defer></script>
 </head>
 <body>
   <aside>
     <header><img class="logo" src="logo.png" alt="">FerretLink</header>
     <input id="search" type="search" placeholder="Search devices" autocomplete="off">
+    <button id="btn-onetime" type="button" class="secondary onetime-btn" title="Support someone who hasn't got FerretLink installed">+ One-time session</button>
     <ul id="devices"></ul>
     <div id="empty-devices">No devices yet.</div>
   </aside>
@@ -106,9 +110,10 @@
     <span id="status-dot" class="dot off"></span><span id="status">Connecting…</span>
     <span id="me"></span>
     <button id="btn-audit" type="button" class="link">Audit log</button>
-    <button id="btn-techs" type="button" class="link" hidden>Technicians</button>
     <button id="btn-org" type="button" class="link">Organisation</button>
-    <button id="btn-passkeys" type="button" class="link" hidden>Passkeys</button>
+    <button id="btn-fladmin" type="button" class="link" hidden title="Everyone and everything across the whole server">FerretLink</button>
+    <button id="btn-downloads" type="button" class="link" hidden>Downloads</button>
+    <button id="btn-account" type="button" class="link">Account</button>
     <button id="btn-signout" type="button" class="link">Sign out</button>
   </footer>
 
@@ -153,8 +158,17 @@
     </div>
   </section>
 
+  <dialog id="fladmin">
+    <div class="dialog-head"><h2>FerretLink administration</h2><button id="fladmin-close" type="button" class="secondary">Close</button></div>
+    <p class="hint">For global administrators: things that cover the whole server rather than one firm. To add technicians for one tenant, use Organisation.</p>
+    <div class="fladmin-list">
+      <button id="btn-techs" type="button" class="secondary">Technicians (everyone)</button>
+      <button id="btn-licence" type="button" class="secondary" hidden>Licence and branding</button>
+    </div>
+  </dialog>
+
   <dialog id="techs" class="wide">
-    <div class="dialog-head"><h2>Technicians</h2><button id="techs-close" type="button" class="secondary">Close</button></div>
+    <div class="dialog-head"><h2 id="techs-title">Technicians</h2><button id="techs-close" type="button" class="secondary">Close</button></div>
     <p class="hint">Everyone signs in with their own password and authenticator code. Admins can also manage technicians. Access limits someone (admins too) to chosen tenants, companies or sites. Disabling or resetting someone signs them out at once.</p>
     <div class="enrol-form">
       <label>Username <input id="tech-name" type="text" maxlength="32" autocapitalize="off" spellcheck="false" placeholder="e.g. sam"></label>
@@ -171,19 +185,81 @@
     <ul id="tech-list" class="plain"></ul>
   </dialog>
 
-  <dialog id="passkeys">
-    <div class="dialog-head"><h2>Passkeys</h2><button id="pk-close" type="button" class="secondary">Close</button></div>
-    <p class="hint">Sign in to the web console with your fingerprint, face or device PIN instead of a password and code. Passkeys work only at this address, not in FerretLink Console or on the LAN address.</p>
-    <ul id="pk-list" class="plain"></ul>
-    <div id="pk-empty" class="hint">You haven't added a passkey yet.</div>
-    <h3>Add a passkey</h3>
-    <form id="pk-add" class="enrol-form">
-      <label>Name <input id="pk-name" type="text" maxlength="60" placeholder="e.g. iPhone" autocomplete="off"></label>
-      <label>Authenticator code <input id="pk-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6 digits" required></label>
-      <button type="submit" id="pk-add-btn">Add</button>
+  <dialog id="account">
+    <div class="dialog-head"><h2>My account</h2><button id="account-close" type="button" class="secondary">Close</button></div>
+    <h3>Change password</h3>
+    <form id="pw-form">
+      <label class="field">Current password<input id="pw-current" type="password" autocomplete="current-password" required></label>
+      <label class="field">New password (at least 12 characters)<input id="pw-new" type="password" autocomplete="new-password" minlength="12" required></label>
+      <label class="field">Same new password again<input id="pw-new2" type="password" autocomplete="new-password" minlength="12" required></label>
+      <label class="field">Authenticator code<input id="pw-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6 digits" required></label>
+      <div id="pw-error" class="warn" role="alert"></div>
+      <div id="pw-ok" class="hint" role="status"></div>
+      <button type="submit" id="pw-submit">Change password</button>
+      <p class="hint">Other sessions and remembered computers are signed out. To change your authenticator app, ask an admin to reset your account.</p>
     </form>
-    <div class="hint">Your current authenticator code confirms it's you.</div>
-    <div id="pk-error" class="warn" role="alert"></div>
+    <h3>Passkeys</h3>
+    <p class="hint" id="acct-pk-text"></p>
+    <div id="pk-section" hidden>
+      <p class="hint">Sign in to the web console with your fingerprint, face or device PIN instead of a password and code. Passkeys work only at this address, not in FerretLink Console or on the LAN address.</p>
+      <ul id="pk-list" class="plain"></ul>
+      <div id="pk-empty" class="hint">You haven't added a passkey yet.</div>
+      <h4>Add a passkey</h4>
+      <form id="pk-add" class="enrol-form">
+        <label>Name <input id="pk-name" type="text" maxlength="60" placeholder="e.g. iPhone" autocomplete="off"></label>
+        <label>Authenticator code <input id="pk-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6 digits"></label>
+        <button type="submit" id="pk-add-btn">Add</button>
+      </form>
+      <div class="hint">Your current authenticator code confirms it's you.</div>
+      <div id="pk-error" class="warn" role="alert"></div>
+    </div>
+  </dialog>
+
+  <dialog id="onetime" class="wide">
+    <div class="dialog-head"><h2>One-time support session</h2><button id="onetime-close" type="button" class="secondary">Close</button></div>
+    <p class="hint">For someone who hasn't got FerretLink installed. Give them the code and the support address; they enter the code, download a small program and run it. Nothing is installed, and it removes itself when the session ends. A code works once, for 30 minutes.</p>
+    <div class="enrol-form">
+      <label>Site <select id="ot-site"></select></label>
+      <label>Who is it for? <input id="ot-label" type="text" maxlength="80" placeholder="e.g. Sam at Acme, printer problem"></label>
+      <button id="ot-create" type="button">Make a code</button>
+    </div>
+    <div id="ot-new" hidden>
+      <div class="key-row"><code id="ot-code" class="bigcode"></code><button id="ot-copy" type="button" class="secondary">Copy</button></div>
+      <div class="hint" id="ot-how"></div>
+    </div>
+    <div id="ot-error" class="warn" role="alert"></div>
+    <h3>Waiting and in progress</h3>
+    <ul id="ot-list" class="plain"></ul>
+    <div id="ot-empty" class="hint">None right now.</div>
+  </dialog>
+
+  <dialog id="downloads" class="wide">
+    <div class="dialog-head"><h2>Downloads</h2><button id="dl-close" type="button" class="secondary">Close</button></div>
+    <p class="hint">The FerretLink Console app for technicians. It does the same as this web console and adds remote desktop, the backstage view and file transfer. Sign in to it with the same account and this server's address.</p>
+    <ul id="dl-list" class="plain"></ul>
+    <p class="hint" id="dl-empty" hidden>No apps have been added to this server yet.</p>
+    <p class="hint">These builds aren't code-signed yet. On a Mac, open the app with right-click, Open the first time. On Windows, choose More info, then Run anyway if SmartScreen warns you. To put FerretLink on a customer's computer, use Organisation, Enrol devices, which makes an installer for that site.</p>
+  </dialog>
+
+  <dialog id="licence" class="wide">
+    <div class="dialog-head"><h2>Licence and branding</h2><button id="licence-close" type="button" class="secondary">Close</button></div>
+    <p id="lic-state" class="hint"></p>
+    <p id="lic-problem" class="warn"></p>
+    <ul id="lic-details" class="plain"></ul>
+    <h3>Licence</h3>
+    <p class="hint">Paste the licence Ferret Link sent you. It's checked on this server, with no call home. The free edition needs none.</p>
+    <textarea id="lic-text" rows="3" spellcheck="false" placeholder="FLLIC1…"></textarea>
+    <div class="dialog-actions"><button id="lic-remove" type="button" class="secondary">Remove licence</button><button id="lic-install" type="button">Install licence</button></div>
+    <h3>White label</h3>
+    <p id="br-locked" class="hint">Branding needs a valid licence.</p>
+    <p class="hint">Your name, logo and colour show in the console, the client app, the chat and consent windows and the support page. Programs themselves are still called Ferret Link in Task Manager and installed programs unless you have a custom build.</p>
+    <label class="field">Name<input id="br-name" type="text" maxlength="40" placeholder="e.g. Acme Support"></label>
+    <label class="field">Accent colour<input id="br-colour" type="color" value="#b5651d"></label>
+    <div class="field">Logo (png, jpeg or webp, 100 KB at most)
+      <div class="key-row"><img id="br-logo-preview" src="logo.png" alt="" width="40" height="40"><input id="br-logo" type="file" accept="image/png,image/jpeg,image/webp"><button id="br-clear-logo" type="button" class="secondary small-btn">Use Ferret Link's</button></div></div>
+    <label class="field">Support page text<textarea id="br-support" rows="3" maxlength="600" placeholder="Phone number, opening hours…"></textarea></label>
+    <div class="dialog-actions"><button id="br-save" type="button">Save branding</button></div>
+    <div id="lic-error" class="warn" role="alert"></div>
   </dialog>
 
   <dialog id="audit" class="wide">
@@ -230,7 +306,7 @@
     <div class="dialog-head"><h2>Enrol devices: <span id="enrol-site"></span></h2><button id="enrol-close" type="button" class="secondary">Close</button></div>
     <p class="hint">Create a key, then enter it in FerretLink on the computer (or install with <code>--enrol KEY</code>). Keys are shown once.</p>
     <div class="enrol-form">
-      <label>Expires after <select id="enrol-hours"><option value="1">1 hour</option><option value="24" selected>1 day</option><option value="168">7 days</option><option value="720">30 days</option></select></label>
+      <label>Expires after <select id="enrol-hours"><option value="1">1 hour</option><option value="24" selected>1 day</option><option value="168">7 days</option><option value="720">30 days</option><option value="8760">1 year</option><option value="0">Never</option></select></label>
       <label>Can be used <select id="enrol-uses"><option value="1" selected>once</option><option value="10">10 times</option><option value="">unlimited times</option></select></label>
       <button id="enrol-create" type="button">Create key</button>
     </div>
@@ -240,6 +316,32 @@
     </div>
     <h3>Keys that still work</h3>
     <ul id="enrol-keys" class="plain"></ul>
+    <h3>Installers</h3>
+    <p class="hint">Ready to run: the server address and a key for this site are already inside, so there is nothing to type. Each download makes its own key (listed above, and revocable).</p>
+    <div class="enrol-form">
+      <label>Key lasts <select id="inst-life"><option value="24">1 day</option><option value="168">7 days</option><option value="720">30 days</option><option value="2160" selected>90 days</option><option value="8760">1 year</option><option value="0">Never expires</option><option value="custom">Custom…</option></select></label>
+      <label id="inst-days-wrap" hidden><input id="inst-days" type="number" min="1" max="3650" value="180"> days</label>
+      <label>Can enrol <select id="inst-uses"><option value="" selected>any number of computers</option><option value="1">1 computer</option><option value="10">10 computers</option></select></label>
+    </div>
+    <p class="hint" id="inst-note"></p>
+    <div id="inst-buttons" class="enrol-form"></div>
+    <p class="hint" id="inst-msg" role="status"></p>
+    <h3>Share link</h3>
+    <p class="hint">A web address you can send to a client. They open it, and it offers the right installer for their computer, already set up for this site. It uses the key settings above for each download.</p>
+    <div class="enrol-form">
+      <label>Label <input id="link-label" maxlength="80" placeholder="e.g. Acme reception PC"></label>
+      <label>Link works for <select id="link-days"><option value="1">1 day</option><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">1 year</option><option value="0">Never expires</option></select></label>
+      <label>Downloads <select id="link-uses"><option value="" selected>any number</option><option value="1">1</option><option value="5">5</option><option value="25">25</option></select></label>
+      <label id="link-email-wrap" hidden>Email it to <input id="link-email" type="email" maxlength="254" placeholder="client@example.com" autocomplete="off"></label>
+      <button id="link-create" type="button">Create link</button>
+    </div>
+    <div id="link-new" hidden>
+      <div class="key-row"><code id="link-url"></code><button id="link-copy" type="button" class="secondary">Copy</button></div>
+      <div class="hint">Copy it now; it won't be shown again. Anyone with the link can download an installer for this site until it expires or you revoke it.</div>
+    </div>
+    <p class="hint" id="link-msg" role="status"></p>
+    <ul id="link-list" class="plain"></ul>
+    <p class="hint">Deploying with RMM, Group Policy or Intune: choose a lifetime that covers the whole rollout, or Never expires, and revoke the key when the rollout is finished. The Windows download includes a silent script and a README with the commands; the macOS and Linux downloads are scripts any tool that runs a script as root can use.</p>
   </dialog>
 
   <dialog id="toolbox" class="wide">

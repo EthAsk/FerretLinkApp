@@ -57,6 +57,9 @@ pub struct DeviceInfo {
     /// Ask the user first: this device's own setting (None: as its site).
     #[serde(default)]
     pub require_consent: Option<bool>,
+    /// A one-time support session: the download removes itself when it ends.
+    #[serde(default)]
+    pub temporary: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -315,7 +318,80 @@ pub enum Msg {
     GetAudit,
     /// Server -> tech: audit log entries, newest first.
     Audit { entries: Vec<AuditEntry> },
+    /// Server -> techs: the licence (details for admins) and the branding in force.
+    LicenceState {
+        licence: LicenceInfo,
+        branding: Branding,
+    },
+    /// Tech (admin, whole organisation) -> server: install a licence file
+    /// (empty text removes it).
+    SetLicence { text: String },
+    /// Tech (admin, whole organisation) -> server: set the white-label
+    /// branding (only applied while the licence is valid).
+    SetBranding { branding: Branding },
+    /// Tech -> server: make a one-time support code for a site. The user
+    /// enters it on the support page and runs a download that removes itself.
+    CreateOneTime { site_id: i64, label: String },
+    /// Server -> the requesting tech: the new code, shown once.
+    OneTimeCreated { code: String, expires: i64, label: String },
+    /// Tech -> server: list one-time codes.
+    ListOneTime,
+    /// Server -> techs: one-time codes that are waiting or in use.
+    OneTime { codes: Vec<OneTimeInfo> },
+    /// Tech -> server: cancel a waiting code, or end a one-time session
+    /// (the user's download removes itself).
+    EndOneTime { id: i64 },
+    /// Server -> agent, after Hello: the signed licence text (empty on a free
+    /// server) and the branding the server wants shown.
+    AgentInfo { licence: String, branding: Branding },
+    /// Server -> agent, while enrolling: the signed licence text (empty on a
+    /// free server) so signed builds can check it themselves.
+    Licence { text: String },
 }
+
+/// A one-time support code.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct OneTimeInfo {
+    pub id: i64,
+    pub site_id: i64,
+    pub label: String,
+    pub created_by: String,
+    pub expires: i64,
+    /// The computer that used the code (None: still waiting).
+    pub device_id: Option<String>,
+}
+
+/// What the licence says, for the console's Licence page.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LicenceInfo {
+    /// free, valid, grace, expired or invalid.
+    pub state: String,
+    pub problem: String,
+    pub id: String,
+    pub customer: String,
+    /// technician or session.
+    pub model: String,
+    pub seats: u32,
+    pub expires: i64,
+    pub custom_build: bool,
+    /// Technician accounts that can sign in (technician model) or the most
+    /// sessions open at once in the last 30 days (session model).
+    pub used: u32,
+}
+
+/// White-label branding. Empty fields mean Ferret Link's own.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Branding {
+    pub name: String,
+    /// Accent colour as #rrggbb.
+    pub colour: String,
+    /// A small png, jpeg or webp as a data: URL.
+    pub logo: String,
+    /// Shown on the support page (contact details, opening hours).
+    pub support: String,
+}
+
+pub const MAX_LOGO_LEN: usize = 150 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TechInfo {
@@ -718,6 +794,10 @@ pub mod ui {
         Show,
         EnrolResult {
             error: Option<String>,
+        },
+        /// The branding in force (empty: Ferret Link's own).
+        Branding {
+            branding: super::Branding,
         },
         /// macOS service: the privacy permissions the screen agent in this
         /// user's session has (`applies`: false when there's no agent yet).

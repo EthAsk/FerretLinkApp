@@ -103,6 +103,7 @@ function renderOrg() {
     tRow.append(
       tLabel,
       btn("Settings", "secondary", () => openPolicy(t)),
+      ...(me && me.admin ? [btn("Technicians", "secondary", () => { $("#org").close(); openTechs(t.id); })] : []),
       btn("Rename", "secondary", () => nameEditor(tRow, t.name, "Tenant name", (name) => send({ type: "rename_org", kind: "tenant", id: t.id, name }))),
       confirmBtn("Delete", () => send({ type: "delete_org", kind: "tenant", id: t.id })),
     );
@@ -188,6 +189,7 @@ $("#policy").addEventListener("close", () => {
 // Enrolment keys
 
 let enrolSite = null;
+const NEVER_TS = 253402300799; // a key that never expires
 const when = (ts) => new Date(ts * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 function openEnrol(siteId) {
@@ -197,6 +199,8 @@ function openEnrol(siteId) {
   renderEnrol();
   send({ type: "list_enrol_keys" });
   $("#enrol").showModal();
+  loadInstallers();
+  loadLinks();
 }
 
 function renderEnrol() {
@@ -210,7 +214,7 @@ function renderEnrol() {
   for (const k of keys) {
     const li = el("li");
     const uses = k.uses_left === null ? "unlimited" : `${k.uses_left} use${k.uses_left === 1 ? "" : "s"} left`;
-    li.append(el("span", "", `${k.hint}-… · ${uses} · expires ${when(k.expires)}`));
+    li.append(el("span", "", `${k.hint}-… · ${uses} · ${k.expires >= NEVER_TS ? "never expires" : `expires ${when(k.expires)}`}`));
     li.append(confirmBtn("Revoke", () => send({ type: "revoke_enrol_key", key_id: k.id })));
     list.append(li);
   }
@@ -224,7 +228,7 @@ function onKeysChanged() {
 function onKeyCreated(m) {
   if (m.site_id !== enrolSite) return;
   $("#enrol-key").textContent = m.key;
-  $("#enrol-expiry").textContent = `Expires ${when(m.expires)}. Copy it now; it won't be shown again.`;
+  $("#enrol-expiry").textContent = `${m.expires >= NEVER_TS ? "Never expires" : `Expires ${when(m.expires)}`}. Copy it now; it won't be shown again.`;
   $("#enrol-new").hidden = false;
 }
 
@@ -311,3 +315,144 @@ $("#device-move").addEventListener("click", () => {
     $("#device").close();
   });
 }
+
+// Installers for the site in the Enrol devices dialog (web console only: the
+// download is a signed-in request from the page).
+const PLATFORM_NAMES = {
+  "windows-x86_64": "Windows (64-bit)", "windows-aarch64": "Windows (ARM)",
+  "macos": "macOS", "linux-x86_64": "Linux (64-bit)", "linux-aarch64": "Linux (ARM)",
+};
+
+function installLifeHours() {
+  const v = $("#inst-life").value;
+  if (v === "custom") return Math.max(1, Math.min(3650, Math.round(Number($("#inst-days").value) || 1))) * 24;
+  return Number(v);
+}
+
+function updateInstallNote() {
+  $("#inst-days-wrap").hidden = $("#inst-life").value !== "custom";
+  $("#inst-note").textContent = installLifeHours() === 0
+    ? "This key never expires. Anyone holding the installer can enrol a computer into this site until you revoke the key."
+    : "";
+}
+
+async function loadInstallers() {
+  const box = $("#inst-buttons");
+  box.replaceChildren();
+  $("#inst-msg").textContent = "";
+  updateInstallNote();
+  const web = !!(window.__TAURI__ && window.__TAURI__.web);
+  if (!web) {
+    $("#inst-msg").textContent = "Installers are downloaded from the web console: sign in at your server's address in a browser, then open Organisation, Enrol devices.";
+    return;
+  }
+  let have = [];
+  try { have = await (await fetch("/tech/installers", { cache: "no-store" })).json(); } catch { /* none */ }
+  if (!Array.isArray(have) || !have.length) {
+    $("#inst-msg").textContent = "No installer programs have been added to this server yet (run scripts/publish-installers.sh).";
+    return;
+  }
+  for (const p of have) {
+    box.append(btn(`Download for ${PLATFORM_NAMES[p] || p}`, "", () => downloadInstaller(p)));
+  }
+}
+
+async function downloadInstaller(platform) {
+  const msg = $("#inst-msg");
+  msg.textContent = "Making the installer…";
+  const uses = $("#inst-uses").value;
+  try {
+    const r = await fetch(`/tech/site/${enrolSite}/installer`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ platform, hours: installLifeHours(), uses: uses === "" ? null : Number(uses) }),
+    });
+    if (!r.ok) {
+      let why = "The installer couldn't be made.";
+      try { why = (await r.json()).reason || why; } catch { /* keep default */ }
+      msg.textContent = why;
+      return;
+    }
+    const name = (r.headers.get("content-disposition") || "").match(/filename="([^"]+)"/)?.[1] || "FerretLink-installer";
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    msg.textContent = `Downloaded ${name}. Run it on the computer; it is listed under keys above.`;
+    send({ type: "list_enrol_keys" });
+  } catch (e) {
+    msg.textContent = `The installer couldn't be made: ${e}`;
+  }
+}
+
+$("#inst-life").addEventListener("change", updateInstallNote);
+$("#inst-days").addEventListener("input", updateInstallNote);
+
+// ---------------------------------------------------------------------------
+// Share links (web console only)
+
+async function loadLinks() {
+  const list = $("#link-list");
+  list.replaceChildren();
+  $("#link-new").hidden = true;
+  $("#link-url").textContent = "";
+  const web = !!(window.__TAURI__ && window.__TAURI__.web);
+  $("#link-create").disabled = !web;
+  if (!web) { $("#link-msg").textContent = "Share links are made in the web console."; return; }
+  $("#link-msg").textContent = "";
+  try { $("#link-email-wrap").hidden = !(await (await fetch("/tech/mail", { cache: "no-store" })).json()).enabled; } catch { $("#link-email-wrap").hidden = true; }
+  let links = [];
+  try { links = await (await fetch("/tech/links", { cache: "no-store" })).json(); } catch { /* none */ }
+  if (!Array.isArray(links)) return;
+  for (const l of links.filter((x) => x.site_id === enrolSite)) {
+    const li = el("li");
+    const uses = l.uses_left === null ? "" : ` · ${l.uses_left} download${l.uses_left === 1 ? "" : "s"} left`;
+    li.append(el("span", "", `${l.label || "No label"} · ${l.hint}… · ${l.expires >= NEVER_TS ? "never expires" : `expires ${when(l.expires)}`}${uses} · by ${l.created_by}`));
+    li.append(confirmBtn("Revoke", async () => {
+      await fetch(`/tech/link/${l.id}/revoke`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      loadLinks();
+    }));
+    list.append(li);
+  }
+}
+
+$("#link-create").addEventListener("click", async () => {
+  const msg = $("#link-msg");
+  msg.textContent = "Making the link…";
+  const uses = $("#link-uses").value, keyUses = $("#inst-uses").value;
+  try {
+    const r = await fetch(`/tech/site/${enrolSite}/link`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        label: $("#link-label").value.trim(),
+        days: Number($("#link-days").value),
+        uses: uses === "" ? null : Number(uses),
+        key_hours: installLifeHours(),
+        key_uses: keyUses === "" ? null : Number(keyUses),
+        email_to: $("#link-email-wrap").hidden ? null : ($("#link-email").value.trim() || null),
+      }),
+    });
+    const j = await r.json();
+    if (!r.ok) { msg.textContent = j.reason || "The link couldn't be made."; return; }
+    msg.textContent = j.emailed && j.emailed.to ? `Emailed to ${j.emailed.to}.` : j.emailed && j.emailed.error ? `The link was made but the email wasn't sent: ${j.emailed.error}` : "";
+    $("#link-url").textContent = j.url;
+    $("#link-new").hidden = false;
+    loadLinks_keepNew();
+  } catch (e) { msg.textContent = `The link couldn't be made: ${e}`; }
+});
+
+async function loadLinks_keepNew() {
+  const shown = $("#link-url").textContent;
+  await loadLinks();
+  $("#link-url").textContent = shown;
+  $("#link-new").hidden = !shown;
+}
+
+$("#link-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("#link-url").textContent); $("#link-copy").textContent = "Copied"; }
+  catch { window.getSelection().selectAllChildren($("#link-url")); $("#link-copy").textContent = "Press Ctrl/⌘+C"; }
+  setTimeout(() => { $("#link-copy").textContent = "Copy"; }, 2000);
+});
+$("#enrol").addEventListener("close", () => { $("#link-url").textContent = ""; $("#link-new").hidden = true; });

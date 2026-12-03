@@ -102,7 +102,14 @@ async function init() {
   await listen("chat", (e) => addLine(e.payload));
   await listen("history", (e) => replaceAll(e.payload));
   await listen("notice", (e) => addNotice(e.payload));
+  await listen("branding", (e) => applyBranding(e.payload));
   setStatus(await invoke("current_status"));
+  if (await invoke("is_runner")) {
+    $("#runner-bar").hidden = false;
+    // A one-time session only lasts while it's open: no "any time".
+    const ph = document.querySelector("#log .placeholder");
+    if (ph) ph.textContent = "Your technician can message you here during this support session. You can reply here too.";
+  }
   replaceAll(await invoke("get_log"));
   checkPermissions();
 }
@@ -128,3 +135,32 @@ $("#text").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#composer").requestSubmit(); }
 });
 init();
+
+$("#runner-end").addEventListener("click", () => invoke("end_session"));
+
+/** White label: the licensed server's name, colour and logo (empty: Ferret Link's own). */
+function applyBranding(b) {
+  const root = document.documentElement.style;
+  if (/^#[0-9a-fA-F]{6}$/.test(b.colour || "")) {
+    const n = parseInt(b.colour.slice(1), 16);
+    root.setProperty("--accent", b.colour);
+    root.setProperty("--accent-ink", 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 160 ? "#1a1510" : "#ffffff");
+  } else {
+    root.removeProperty("--accent");
+    root.removeProperty("--accent-ink");
+  }
+  const logo = document.querySelector(".logo");
+  if (logo) {
+    if (!logo.dataset.stock) logo.dataset.stock = logo.getAttribute("src");
+    logo.src = b.logo || logo.dataset.stock;
+  }
+  document.querySelector(".title").textContent = b.name ? `${b.name} support chat` : "Support chat";
+  document.title = b.name || "FerretLink Client";
+  if (b.support) {
+    let box = document.querySelector("#brand-support");
+    if (!box) { box = document.createElement("div"); box.id = "brand-support"; box.className = "small"; box.style.padding = "6px 16px"; document.querySelector("header").after(box); }
+    box.textContent = b.support;
+  } else {
+    document.querySelector("#brand-support")?.remove();
+  }
+}

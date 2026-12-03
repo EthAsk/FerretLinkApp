@@ -373,10 +373,15 @@ impl AppState {
         if self.site_tenant(site_id).is_none() {
             return Err("That site no longer exists.".into());
         }
-        let hours = i64::from(hours.clamp(1, 24 * 30));
+        // 0 hours means the key never expires (for RMM, Group Policy and Intune
+        // rollouts that run for months); revoke it in the Console when done.
+        let expires = if hours == 0 {
+            NEVER
+        } else {
+            now() + i64::from(hours.clamp(1, 24 * 3650)) * 3600
+        };
         let key = new_enrol_key();
         let normal = normalise_key(&key);
-        let expires = now() + hours * 3600;
         let db = self.db.lock().unwrap();
         db.execute(
             "INSERT INTO enrol_key(site_id, key_hash, hint, created, expires, uses_left)
@@ -457,6 +462,9 @@ impl AppState {
         Some((device_id, secret, site_id))
     }
 }
+
+/// Expiry stored for a key that never expires (31 December 9999).
+pub const NEVER: i64 = 253_402_300_799;
 
 fn table(kind: OrgKind) -> &'static str {
     match kind {
